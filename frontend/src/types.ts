@@ -35,7 +35,7 @@ export interface ClassifiedPayload {
 
 export type CompletePayload =
   | { status: "complete"; result_profile: string }
-  | { status: "failed"; message: string };
+  | { status: "failed"; message?: string; result_profile?: string };
 
 export interface BirdPhoto {
   birdName: string;

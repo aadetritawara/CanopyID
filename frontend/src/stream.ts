@@ -28,7 +28,9 @@ export function startBirdStream(
 
   eventSource.addEventListener("complete", (event: Event) => {
     const payload: CompletePayload = JSON.parse((event as MessageEvent).data);
-    handlers.onComplete(payload);
+    Promise.resolve(handlers.onComplete(payload)).catch((error) => {
+      console.error("Error handling SSE complete event:", error);
+    });
     eventSource.close();
   });
 

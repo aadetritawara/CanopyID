@@ -1,11 +1,15 @@
 import { createJob, uploadToS3 } from "./api";
 import { startBirdStream } from "./stream";
-import { showNotification, renderTimelineItem, showFinalText, revealResults } from "./ui";
+import { showNotification, renderTimelineItem, showFinalText, revealResults, clearResults } from "./ui";
 import { onAudioSubmit } from "./audio";
 import { getBirdPhotos } from "./wikipedia";
 import type { BirdPhoto } from "./types";
 
+let activeEventSource: EventSource | null = null;
+
 onAudioSubmit(async (audioBlob) => {
+  activeEventSource?.close();
+  clearResults();
   try {
     const jobData = await createJob();
     await uploadToS3(jobData.upload_url, audioBlob);
@@ -13,7 +17,7 @@ onAudioSubmit(async (audioBlob) => {
 
     let photosPromise: Promise<BirdPhoto[]> | null = null;
 
-    startBirdStream(jobData.job_id, {
+    activeEventSource = startBirdStream(jobData.job_id, {
       onStatusUpdate: (message) => {
         revealResults();
         showNotification("Status", message);
@@ -25,7 +29,7 @@ onAudioSubmit(async (audioBlob) => {
       },
       onComplete: async (result) => {
         if (result.status === "failed") {
-          showNotification("Error", result.message);
+          showNotification("Error", result.message ?? result.result_profile ?? "Processing failed.");
           return;
         }
         const photos = photosPromise ? await photosPromise : [];
