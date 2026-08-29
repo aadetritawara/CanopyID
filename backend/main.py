@@ -1,15 +1,17 @@
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 
-from backend.db.database import engine
-from backend.db.models import Base
-from backend import jobs
+from db.database import engine, Base
+from db.models import Job, Status
+import jobs
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # run on startup
+    print("Starting up: Creating database tables...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    print("Tables created successfully.")
     
     yield  # app running and accepting requests
 

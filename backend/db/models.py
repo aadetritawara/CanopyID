@@ -4,7 +4,7 @@ from sqlalchemy import DateTime, Integer, String, Text, ForeignKey, Float, Enum 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from enum import Enum
 
-from backend.db.database import Base
+from db.database import Base
 
 class Status(Enum):
     PENDING = "pending"
@@ -21,7 +21,7 @@ class Job(Base):
     s3_file_key: Mapped[str] = mapped_column(String, unique = True, index = True, nullable = False)
     status: Mapped[Status] = mapped_column(SQLEnum(Status), nullable=False, default=Status.PENDING)
     latitude: Mapped[float] = mapped_column(Float, nullable=True)
-    longitude = Mapped[float] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone = True), 
         nullable = False, 

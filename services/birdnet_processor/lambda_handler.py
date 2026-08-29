@@ -62,7 +62,7 @@ def lambda_handler(event, context):
 
         current_job_id = int(
             key.split("/")[-1].split(".")[0]
-        )  # assumes S3 key format is always "s3://<bucket>/<job_id>.mp3"
+        )  # assumes S3 key format is always "s3://<bucket>/<job_id>.webm"
 
         # download audio file to temporary storage
         tmp_file_path = f"/tmp/{key.split('/')[-1]}"

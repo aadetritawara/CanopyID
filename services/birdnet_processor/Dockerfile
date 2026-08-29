@@ -14,7 +14,7 @@ RUN curl -O https://johnvansickle.com/ffmpeg/builds/ffmpeg-git-amd64-static.tar.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Pre-download the BirdNET model to ensure classification can run without needing internet access
+# Pre download the BirdNET model to ensure classification can run without needing internet access
 RUN python -c "import sys; import ai_edge_litert; sys.modules['tflite_runtime'] = ai_edge_litert; from birdnetlib.analyzer import Analyzer; Analyzer()"
 
 # Copy the Lambda function code

@@ -1,17 +1,13 @@
-from unittest import result
-
-from sqlalchemy import select
-
+from sqlalchemy import select, update
+import asyncio
 import boto3
-from fastapi import status
+from fastapi import status, APIRouter, Depends, HTTPException, Request
 from botocore.exceptions import ClientError
-from fastapi import APIRouter, Depends, HTTPException, Request
-from backend.pydantic_schemas import JobCreateResponse, JobResponse, JobCreate
-from backend.db.database import get_db
-from backend.db.models import Job, Bird, Status
-from backend.langChain import langchain_classification_summary
+from pydantic_schemas import JobCreateResponse, JobResponse, JobCreate
+from db.database import get_db
+from db.models import Job, Bird, Status
+from langChain import langchain_classification_summary
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.ext.asyncio import update
 from sse_starlette.sse import EventSourceResponse
 import redis.asyncio as redis
 import json
@@ -39,7 +35,7 @@ async def get_classified_birds(job_id: int, db: AsyncSession) -> list[dict]:
     await db.execute(update_query)
     await db.commit()
 
-    return birds.mappings().all()  # convert rows into dicts
+    return [dict(row) for row in birds.mappings().all()]  # convert rows into plain, JSON-serializable dicts
 
 
 async def update_db_with_langchain_result(
@@ -183,27 +179,25 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
         await pubsub.close()
 
 
-def get_presigned_url(job_id: int) -> str:
+def get_presigned_upload_data(object_key: str) -> dict:
     """
-    Generate a presigned S3 URL for the frontend to upload the audio file to.
-    The S3 key is based on the job_id, so the Lambda can easily find it when triggered.
+    Generate a presigned S3 POST policy dictionary for the frontend.
+    Returns a dict containing 'url' and 'fields'.
     """
     s3_client = boto3.client("s3")
     bucket_name = "canopy-id-bucket"
-    object_key = f"{job_id}.wav"
 
-    try:
-        response = s3_client.generate_presigned_url(
-            "put_object",
-            Params={"Bucket": bucket_name, "Key": object_key},
-            ExpiresIn=3600,
-        )
-        return response
-    except ClientError as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to generate upload URL",
-        )
+    response = s3_client.generate_presigned_post(
+        Bucket=bucket_name,
+        Key=object_key,
+        Fields={"Content-Type": "audio/webm"},
+        Conditions=[
+            {"Content-Type": "audio/webm"},
+            ["content-length-range", 1, 2621440],  # limit file size to 2.5MB
+        ],
+        ExpiresIn=300,  # presigned URL expires in 5 minutes
+    )
+    return response
 
 
 @router.get("/{job_id}/stream", response_class=EventSourceResponse)
@@ -219,7 +213,7 @@ async def stream_job(job_id: int, request: Request, db: AsyncSession = Depends(g
     )
 
 
-@router.post("/", response_model=JobCreateResponse)
+@router.post("/", response_model=JobCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
     job: JobCreate,
     db: AsyncSession = Depends(
@@ -234,12 +228,40 @@ async def create_job(
 
     # create a new job entry in the database with status PENDING
     new_job = Job(status=Status.PENDING, latitude=job.latitude, longitude=job.longitude)
-
     db.add(new_job)
-    await db.commit()
-    await db.refresh(new_job)
 
-    # get a presigned URL from S3 for the frontend to upload the audio file to, and return it in the response
-    presigned_url = get_presigned_url(new_job.id)
+    try:
+        # Generate the ID for S3 to use
+        await db.flush()
 
-    return {"job": new_job, "upload_url": presigned_url}
+        object_key = f"{new_job.id}.webm"
+        new_job.s3_file_key = object_key
+
+        try:
+            # Run the synchronous boto3 code in a separate thread so it doesn't block FastAPI
+            presigned_data = await asyncio.to_thread(
+                get_presigned_upload_data, object_key
+            )
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to generate upload URL.",
+            )
+
+        # No errors, save to DB permanently
+        await db.commit()
+        await db.refresh(new_job)
+
+        return {"job_id": new_job.id, "upload_url": presigned_data}
+
+    except HTTPException:
+        await db.rollback()
+        raise
+
+    except Exception:
+        # Database failed: trigger a 500 error
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Job creation failed.",
+        )

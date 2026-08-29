@@ -12,7 +12,7 @@ export async function getCurrentLocation(): Promise<GeolocationCoordinates | nul
 export async function createJob(): Promise<JobCreateResponse> {
   const coords: GeolocationCoordinates | null = await getCurrentLocation();
 
-  const response: Response = await fetch("/api/jobs", {
+  const response: Response = await fetch("/api/jobs/", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
