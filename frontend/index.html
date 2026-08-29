@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CanopyID</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div class="min-h-screen bg-zinc-950 text-white font-sans">
+      <header
+        class="sticky top-0 z-50 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md"
+      >
+        <nav class="max-w-7xl mx-auto p-5 flex justify-between items-center">
+          <div class="flex items-center space-x-8">
+            <a
+              href="/"
+              class="font-bold text-xl tracking-wider text-white hover:text-emerald-400 transition-colors cursor-pointer"
+            >
+              CanopyID
+            </a>
+          </div>
+          <div class="text-3xl">🕊️</div>
+        </nav>
+      </header>
+
+      <main class="max-w-7xl mx-auto px-6 py-12">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div
+            class="bg-zinc-900 rounded-xl shadow-xl min-h-125 lg:col-span-2 border border-zinc-800 p-6 relative overflow-hidden group flex flex-col"
+          >
+            <img
+              src="/birds_silhouette.png"
+              alt=""
+              class="absolute inset-0 w-full h-full object-cover opacity-10 mix-blend-screen pointer-events-none"
+            />
+
+            <div
+              class="relative z-10 flex-1 flex flex-col items-center justify-center"
+            >
+              <h2 class="text-2xl font-bold text-white mb-2">Record Audio</h2>
+
+              <div
+                id="statusText"
+                class="text-sm text-slate-400 mb-6 h-5 flex items-center justify-center"
+              >
+                Ready to record (Max 60s)
+              </div>
+
+              <div
+                class="text-6xl font-black text-white my-8 tracking-tight tabular-nums"
+                id="timerDisplay"
+              >
+                00:00
+              </div>
+
+              <audio
+                id="audioPlayback"
+                controls
+                class="w-full max-w-sm mb-6 hidden rounded-lg"
+              ></audio>
+
+              <div class="w-full max-w-sm space-y-3">
+                <button
+                  id="startBtn"
+                  class="w-full py-3 px-6 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2"
+                >
+                  <svg
+                    class="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
+                    ></path>
+                  </svg>
+                  Start Recording
+                </button>
+
+                <button
+                  id="stopBtn"
+                  class="w-full py-3 px-6 bg-red-500 hover:bg-red-400 text-white font-semibold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 hidden"
+                >
+                  <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                    <path
+                      fill-rule="evenodd"
+                      d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z"
+                      clip-rule="evenodd"
+                    ></path>
+                  </svg>
+                  Stop Recording
+                </button>
+
+                <button
+                  id="submitBtn"
+                  class="w-full py-3 px-6 bg-emerald-500 hover:bg-emerald-400 text-white font-semibold rounded-xl shadow-sm transition-colors hidden"
+                >
+                  Submit for Identification
+                </button>
+
+                <button
+                  id="retakeBtn"
+                  class="w-full py-3 px-6 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-slate-200 font-semibold rounded-xl transition-colors hidden"
+                >
+                  Retake
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="bg-zinc-900 rounded-xl shadow-xl min-h-125 lg:col-span-1 border border-zinc-800 p-6 flex flex-col space-y-4"
+          >
+            <h2 class="text-xl font-semibold mb-4">How it works</h2>
+
+            <p class="text-slate-400 text-sm leading-relaxed">
+              Click the start button to begin an audio recording of your
+              surroundings!
+            </p>
+
+            <p class="text-slate-400 text-sm leading-relaxed">
+              Note that the recording will automatically stop after one minute.
+              To enable the best possible bird classification results, make sure
+              to allow location access when prompted.
+            </p>
+
+            <p class="text-slate-400 text-sm leading-relaxed">
+              Please ensure that you are in a quiet outdoor environment with
+              birds present for the best results.
+            </p>
+
+            <hr class="border-zinc-800 my-5" />
+
+            <p class="text-slate-500 text-xs leading-relaxed">
+              This website uses a deep learning model called BirdNET, developed
+              by the Cornell Lab of Ornithology, to analyze your audio
+              recording. The model is capable of recognizing over 6,000 species
+              globally.
+            </p>
+          </div>
+        </div>
+
+        <section
+          id="resultsSection"
+          class="hidden mt-6 bg-zinc-900 rounded-xl shadow-xl border border-zinc-800 p-6 space-y-6"
+        >
+          <div id="resultsStatus" class="text-sm text-slate-400"></div>
+          <div id="timeline" class="space-y-4"></div>
+          <div id="finalResults" class="space-y-6"></div>
+        </section>
+
+        <hr class="my-6 border-zinc-800" />
+        <p class="text-center text-slate-500 text-sm mt-3">
+          &copy; 2026 CanopyID. All rights reserved.
+        </p>
+      </main>
+    </div>
+  </body>
+</html>
