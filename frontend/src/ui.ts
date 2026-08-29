@@ -1,0 +1,98 @@
+import type { Classification, BirdPhoto } from "./types";
+import { MAX_SECONDS } from "./audio";
+
+export function showNotification(title: string, message: string): void {
+  const notification = document.createElement("div");
+  notification.className = "fixed bottom-4 right-4 bg-slate-900 text-white p-4 rounded-lg shadow-lg z-50 border border-slate-700 animate-bounce";
+  notification.innerHTML = `<strong>${title}:</strong> ${message}`;
+
+  document.body.appendChild(notification);
+
+  // Clean itself up automatically after 3 seconds
+  setTimeout(() => notification.remove(), 3000);
+}
+
+export function revealResults(): void {
+  const resultsSection = document.querySelector<HTMLElement>("#resultsSection")!;
+  resultsSection.classList.remove("hidden");
+}
+
+function formatTimestamp(seconds: number): string {
+  const mins = Math.floor(seconds / 60).toString().padStart(2, "0");
+  const secs = Math.floor(seconds % 60).toString().padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function getOrCreateTimelineRow(birdName: string): HTMLElement {
+  const timeline = document.querySelector<HTMLElement>("#timeline")!;
+  const existingRow = timeline.querySelector<HTMLElement>(`[data-bird-name="${birdName}"]`);
+
+  if (existingRow) return existingRow;
+
+  const row = document.createElement("div");
+  row.dataset.birdName = birdName;
+  row.className = "space-y-1";
+  row.innerHTML = `
+    <div class="text-sm font-semibold text-white">${birdName}</div>
+    <div class="relative h-6 bg-zinc-800 rounded-md" data-track></div>
+  `;
+
+  timeline.appendChild(row);
+  return row;
+}
+
+export function renderTimelineItem(classification: Classification): void {
+  const row = getOrCreateTimelineRow(classification.bird_name);
+  const track = row.querySelector<HTMLElement>("[data-track]")!;
+
+  const leftPercent = (classification.start_time / MAX_SECONDS) * 100;
+  const widthPercent = ((classification.end_time - classification.start_time) / MAX_SECONDS) * 100;
+
+  const segment = document.createElement("div");
+  segment.className = "absolute h-full bg-emerald-500 rounded-md";
+  segment.style.left = `${leftPercent}%`;
+  segment.style.width = `${widthPercent}%`;
+  segment.title = `${formatTimestamp(classification.start_time)} - ${formatTimestamp(classification.end_time)}`;
+
+  track.appendChild(segment);
+}
+
+function renderMarkdownLite(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"))
+    .join("<br>");
+}
+
+export function showFinalText(resultProfile: string, photos: BirdPhoto[]): void {
+  const finalResults = document.querySelector<HTMLElement>("#finalResults")!;
+  finalResults.innerHTML = "";
+
+  const sections = resultProfile
+    .split("### ")
+    .filter((section) => section.trim().length > 0);
+
+  for (const section of sections) {
+    const [headingLine, ...bodyLines] = section.split("\n");
+    const birdName = headingLine.trim();
+    const body = bodyLines.join("\n").trim();
+
+    const photo = photos.find((p) => p.birdName === birdName);
+
+    const card = document.createElement("div");
+    card.className = "flex flex-col sm:flex-row gap-4 bg-zinc-800 rounded-xl p-4";
+    card.innerHTML = `
+      <img
+        src="${photo?.imageUrl ?? "/birds_silhouette.png"}"
+        alt="${birdName}"
+        class="w-full sm:w-40 h-40 object-cover rounded-lg flex-shrink-0"
+      />
+      <div>
+        <h3 class="text-lg font-bold text-white mb-2">${birdName}</h3>
+        <p class="text-sm text-slate-300 leading-relaxed">${renderMarkdownLite(body)}</p>
+      </div>
+    `;
+
+    finalResults.appendChild(card);
+  }
+}
