@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # ready to classify immediately, without a network fetch on every restart.
 RUN python -c "import sys; import ai_edge_litert; sys.modules['tflite_runtime'] = ai_edge_litert; from birdnetlib.analyzer import Analyzer; Analyzer()"
 
-# Copy the Lambda function code
-COPY lambda_handler.py .
+# Copy the worker function code
+COPY worker.py .
 
-CMD [ "lambda_handler.lambda_handler" ]
+CMD ["python", "worker.py"]

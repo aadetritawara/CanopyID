@@ -3,5 +3,4 @@ ai-edge-litert
 librosa
 psycopg2-binary
 requests
-boto3
 resampy

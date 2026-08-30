@@ -11,30 +11,25 @@ except ImportError:
 
 import redis
 import os
-import boto3
 import json
 import psycopg2
 from psycopg2.extras import RealDictCursor
-import urllib.parse
 from birdnetlib import Recording
 from birdnetlib.analyzer import Analyzer
 from datetime import datetime
 
-db_url = os.environ.get("DATABASE_URL")  # lambda environment variable
+db_url = f"postgresql://{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}@{os.environ['POSTGRES_HOST']}/{os.environ['POSTGRES_DB']}"
 
 r = redis.Redis(host=os.environ.get("REDIS_HOST"), port=6379, decode_responses=True)
 
-# initialize database connection outside handler in case of warm starts
 connection = None
+
 try:
-    print("Attempting to connect to RDS...")
     connection = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
     print("Database connection successful.")
 except Exception as e:
     print(f"Database connection failed: {e}")
     raise e
-
-s3 = boto3.client("s3")
 
 # Load and initialize the BirdNET-Analyzer models
 print("Loading BirdNET Analyzer model...")
@@ -42,36 +37,15 @@ analyzer = Analyzer()
 print("Model loaded.")
 
 
-def lambda_handler(event, context):
-
+def process_job(current_job_id):
     global connection
     global r
-
-    tmp_file_path = None
 
     # reconnect if connection dropped
     if connection.closed != 0:
         connection = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
 
-    # download audio file from s3 bucket
-    try:
-        bucket = event["Records"][0]["s3"]["bucket"]["name"]
-        key = urllib.parse.unquote_plus(
-            event["Records"][0]["s3"]["object"]["key"], encoding="utf-8"
-        )
-
-        current_job_id = int(
-            key.split("/")[-1].split(".")[0]
-        )  # assumes S3 key format is always "s3://<bucket>/<job_id>.webm"
-
-        # download audio file to temporary storage
-        tmp_file_path = f"/tmp/{key.split('/')[-1]}"
-        print(f"Downloading s3://{bucket}/{key} to {tmp_file_path}")
-        s3.download_file(bucket, key, tmp_file_path)
-
-    except Exception as e:
-        print(f"Error downloading object {key} from bucket {bucket}: {e}")
-        raise e
+    tmp_file_path = f"/data/uploads/{current_job_id}.webm"
 
     try:
         with connection.cursor() as cursor:
@@ -132,7 +106,7 @@ def lambda_handler(event, context):
             cursor.execute(update_job_query, (current_job_id,))
 
             connection.commit()
-            print("Successfully saved all detections to RDS.")
+            print("Successfully saved all detections to database.")
 
             try:
                 # publish to Redis stream for SSE updates
@@ -157,13 +131,13 @@ def lambda_handler(event, context):
                     json.dumps(
                         {
                             "status": "classified",
-                            "message": "Lambda Processing complete.",
+                            "message": "Classification complete.",
                         }
                     ),
                 )
 
     except Exception as e:
-        print(f"Error processing {key}: {e}")
+        print(f"Error classifying {current_job_id}: {e}")
 
         # roll back the transaction if anything fails to prevent partial data
         if connection:
@@ -196,3 +170,9 @@ def lambda_handler(event, context):
         if tmp_file_path and os.path.exists(tmp_file_path):
             os.remove(tmp_file_path)
             print(f"Deleted temporary file {tmp_file_path}")
+            
+while True:
+    _, job_id_raw = r.brpop("classification_queue")
+    current_job_id = int(job_id_raw)
+    process_job(current_job_id)
+
