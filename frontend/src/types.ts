@@ -1,6 +1,5 @@
 export interface JobCreateResponse {
   job_id: number;
-  upload_url: { url: string; fields: Record<string, string> }; // presigned S3 upload data
 }
 
 export interface JobResponse {
