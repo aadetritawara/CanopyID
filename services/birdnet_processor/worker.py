@@ -9,18 +9,21 @@ try:
 except ImportError:
     pass
 
-import redis
-import os
 import json
+import os
+
 import psycopg2
-from psycopg2.extras import RealDictCursor
+import redis
 from birdnetlib import Recording
 from birdnetlib.analyzer import Analyzer
-from datetime import datetime
+from psycopg2.extras import RealDictCursor
 
 db_url = f"postgresql://{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}@{os.environ['POSTGRES_HOST']}/{os.environ['POSTGRES_DB']}"
 
 r = redis.Redis(host=os.environ.get("REDIS_HOST"), port=6379, decode_responses=True)
+
+# directory shared with the backend container; overridable so tests can use a tmp dir
+UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/data/uploads")
 
 connection = None
 
@@ -45,11 +48,10 @@ def process_job(current_job_id):
     if connection.closed != 0:
         connection = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
 
-    tmp_file_path = f"/data/uploads/{current_job_id}.webm"
+    tmp_file_path = f"{UPLOADS_DIR}/{current_job_id}.webm"
 
     try:
         with connection.cursor() as cursor:
-
             update_status_query = """
                 UPDATE jobs 
                 SET status = 'CLASSIFYING' 
@@ -85,7 +87,6 @@ def process_job(current_job_id):
             """
 
             for detection in recording.detections:
-
                 cursor.execute(
                     insert_query,
                     (
@@ -166,13 +167,21 @@ def process_job(current_job_id):
         except Exception as redis_err:
             print(f"Failed to publish error to Redis: {redis_err}")
     finally:
-        # clean up the /tmp/ directory
+        # clean up the uploaded file now that it has been classified
         if tmp_file_path and os.path.exists(tmp_file_path):
             os.remove(tmp_file_path)
             print(f"Deleted temporary file {tmp_file_path}")
-            
-while True:
-    _, job_id_raw = r.brpop("classification_queue")
-    current_job_id = int(job_id_raw)
-    process_job(current_job_id)
 
+
+def main():
+    """Block on the Redis queue and classify each job as it arrives."""
+    print("Worker ready, waiting for jobs...")
+    while True:
+        # LPUSH + BRPOP pop from opposite ends, so the longest-waiting job goes first
+        _, job_id_raw = r.brpop("classification_queue")
+        process_job(int(job_id_raw))
+
+
+# guarded so tests can import process_job without entering the blocking loop
+if __name__ == "__main__":
+    main()
