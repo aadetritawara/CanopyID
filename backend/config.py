@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     WIKIPEDIA_USER_AGENT: str
 
     model_config = SettingsConfigDict(
-        env_file="../.env.dev", env_file_encoding="utf-8", extra="ignore"
+        env_file="../.env.dev",
+        env_file_encoding="utf-8",
+        extra="ignore",  # TODO: change in prod
     )
 
 

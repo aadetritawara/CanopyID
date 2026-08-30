@@ -12,7 +12,6 @@ asyncpg
 
 # test requirements:
 birdnetlib
-moto[s3]
 pytest-asyncio
 librosa
 ai_edge_litert

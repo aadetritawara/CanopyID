@@ -1,9 +1,7 @@
+from fastapi import UploadFile, Form
 from sqlalchemy import select, update
-import asyncio
-import boto3
 from fastapi import status, APIRouter, Depends, HTTPException, Request
-from botocore.exceptions import ClientError
-from pydantic_schemas import JobCreateResponse, JobResponse, JobCreate
+from pydantic_schemas import JobCreateResponse, JobResponse
 from db.database import get_db
 from db.models import Job, Bird, Status
 from langChain import langchain_classification_summary
@@ -35,7 +33,9 @@ async def get_classified_birds(job_id: int, db: AsyncSession) -> list[dict]:
     await db.execute(update_query)
     await db.commit()
 
-    return [dict(row) for row in birds.mappings().all()]  # convert rows into plain, JSON-serializable dicts
+    return [
+        dict(row) for row in birds.mappings().all()
+    ]  # convert rows into plain, JSON-serializable dicts
 
 
 async def update_db_with_langchain_result(
@@ -179,27 +179,6 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
         await pubsub.close()
 
 
-def get_presigned_upload_data(object_key: str) -> dict:
-    """
-    Generate a presigned S3 POST policy dictionary for the frontend.
-    Returns a dict containing 'url' and 'fields'.
-    """
-    s3_client = boto3.client("s3")
-    bucket_name = "canopy-id-bucket"
-
-    response = s3_client.generate_presigned_post(
-        Bucket=bucket_name,
-        Key=object_key,
-        Fields={"Content-Type": "audio/webm"},
-        Conditions=[
-            {"Content-Type": "audio/webm"},
-            ["content-length-range", 1, 2621440],  # limit file size to 2.5MB
-        ],
-        ExpiresIn=300,  # presigned URL expires in 5 minutes
-    )
-    return response
-
-
 @router.get("/{job_id}/stream", response_class=EventSourceResponse)
 async def stream_job(job_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     """
@@ -215,53 +194,56 @@ async def stream_job(job_id: int, request: Request, db: AsyncSession = Depends(g
 
 @router.post("/", response_model=JobCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
-    job: JobCreate,
+    file: UploadFile,
+    latitude: float | None = Form(None),
+    longitude: float | None = Form(None),
     db: AsyncSession = Depends(
         get_db
     ),  # fresh db session for this request, automatically closed when done
 ):
     """
-    Create a new job entry in the database with status PENDING, then return the job details along with a
-    presigned S3 URL for the frontend to upload the audio file to.
-    The S3 key is based on the job_id, so the Lambda can easily find it when triggered.
+    Create a new job entry in the database with status PENDING, add job to Redis queue for processing, then return the job id.
+    Save the uploaded audio file to the /data/uploads/ directory with a filename based on the job_id.
     """
 
-    # create a new job entry in the database with status PENDING
-    new_job = Job(status=Status.PENDING, latitude=job.latitude, longitude=job.longitude)
+    new_job = Job(status=Status.PENDING, latitude=latitude, longitude=longitude)
     db.add(new_job)
 
     try:
-        # Generate the ID for S3 to use
-        await db.flush()
+        await db.flush()  # get the id for the new job
 
-        object_key = f"{new_job.id}.webm"
-        new_job.s3_file_key = object_key
+        dest_path = f"/data/uploads/{new_job.id}.webm"
 
-        try:
-            # Run the synchronous boto3 code in a separate thread so it doesn't block FastAPI
-            presigned_data = await asyncio.to_thread(
-                get_presigned_upload_data, object_key
-            )
-        except Exception:
+        # check if the file is a webm file (browsers append codec params, e.g. "audio/webm;codecs=opus")
+        if not (file.content_type or "").startswith("audio/webm"):
             raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to generate upload URL.",
+                status_code=415,
+                detail="Invalid file type. Only .webm files are accepted.",
             )
 
-        # No errors, save to DB permanently
+        # check file size (max 2.5MB)
+        if file.size > 2.5 * 1024 * 1024:
+            raise HTTPException(
+                status_code=413, detail="File size exceeds the 2.5MB limit."
+            )
+
+        # save the file to the /data/uploads/ directory
+        contents = await file.read()
+        with open(dest_path, "wb") as f:
+            f.write(contents)
+
         await db.commit()
         await db.refresh(new_job)
 
-        return {"job_id": new_job.id, "upload_url": presigned_data}
+        # add the new job to the classification queue
+        await r.lpush("classification_queue", new_job.id)
+
+        return {"job_id": new_job.id}
 
     except HTTPException:
         await db.rollback()
         raise
 
     except Exception:
-        # Database failed: trigger a 500 error
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Job creation failed.",
-        )
+        raise HTTPException(status_code=500, detail="Job creation failed.")
