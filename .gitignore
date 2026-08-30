@@ -48,6 +48,9 @@ __pycache__
 
 .vscode/
 .DS_Store
+.pytest_cache/
 
 # Claude
 docs/superpowers/
+.claude/
+.superpowers/
