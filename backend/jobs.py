@@ -1,18 +1,24 @@
-from fastapi import UploadFile, Form
-from sqlalchemy import select, update
-from fastapi import status, APIRouter, Depends, HTTPException, Request
-from pydantic_schemas import JobCreateResponse, JobResponse
+import json
+import os
+
+import redis.asyncio as redis
 from db.database import get_db
-from db.models import Job, Bird, Status
+from db.models import Bird, Job, Status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile, status
 from langChain import langchain_classification_summary
+from pydantic_schemas import JobCreateResponse
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
-import redis.asyncio as redis
-import json
 
 router = APIRouter()
 
-r = redis.Redis(host="redis", port=6379, decode_responses=True)
+r = redis.Redis(
+    host=os.environ.get("REDIS_HOST", "redis"), port=6379, decode_responses=True
+)
+
+# directory shared with the worker container; overridable so tests can use a tmp dir
+UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/data/uploads")
 
 
 async def get_classified_birds(job_id: int, db: AsyncSession) -> list[dict]:
@@ -104,7 +110,6 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                 break  # close the generator since the job is done
 
             elif event_type == "classified":
-
                 # lambda finished classifying, get classifications from bird db for this job_id
                 classifications = await get_classified_birds(job_id, db)
 
@@ -212,7 +217,7 @@ async def create_job(
     try:
         await db.flush()  # get the id for the new job
 
-        dest_path = f"/data/uploads/{new_job.id}.webm"
+        dest_path = f"{UPLOADS_DIR}/{new_job.id}.webm"
 
         # check if the file is a webm file (browsers append codec params, e.g. "audio/webm;codecs=opus")
         if not (file.content_type or "").startswith("audio/webm"):

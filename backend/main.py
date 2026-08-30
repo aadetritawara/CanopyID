@@ -1,9 +1,13 @@
-from fastapi import FastAPI
 from contextlib import asynccontextmanager
 
-from db.database import engine, Base
-from db.models import Job, Status
 import jobs
+from db.database import Base, engine
+
+# imported for the side effect of registering the tables on Base.metadata,
+# which is what create_all() below builds the schema from
+from db.models import Job, Status  # noqa: F401
+from fastapi import FastAPI
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -12,13 +16,15 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     print("Tables created successfully.")
-    
+
     yield  # app running and accepting requests
 
     # run on shutdown
     await engine.dispose()  # clean up db connections
 
+
 app = FastAPI(lifespan=lifespan)
+
 
 @app.get("/api/health")
 def health_check():

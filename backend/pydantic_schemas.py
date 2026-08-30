@@ -1,7 +1,8 @@
-from pydantic import BaseModel, ConfigDict
-from typing import List, Optional
 from datetime import datetime
+from typing import List, Optional
+
 from db.models import Status
+from pydantic import BaseModel, ConfigDict
 
 
 class BirdResponse(BaseModel):

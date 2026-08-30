@@ -1,12 +1,11 @@
-import wikipedia
-from config import settings
 import asyncio
 
-from langchain_groq import ChatGroq
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
+import wikipedia
+from config import settings
 from langchain_community.retrievers import WikipediaRetriever
-from langchain.tools import tool
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_groq import ChatGroq
 
 wikipedia.set_user_agent(settings.WIKIPEDIA_USER_AGENT)
 
