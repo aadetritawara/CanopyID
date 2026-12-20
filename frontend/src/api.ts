@@ -1,5 +1,10 @@
 import type { JobCreateResponse } from "./types.ts";
 
+export interface SubmitResult extends JobCreateResponse {
+  /** False when the user denied access or no fix arrived; the job runs anyway. */
+  locationUsed: boolean;
+}
+
 export async function getCurrentLocation(): Promise<GeolocationCoordinates | null> {
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
@@ -9,7 +14,7 @@ export async function getCurrentLocation(): Promise<GeolocationCoordinates | nul
   });
 }
 
-export async function submitAudio(audioBlob: Blob): Promise<JobCreateResponse> {
+export async function submitAudio(audioBlob: Blob, signal: AbortSignal): Promise<SubmitResult> {
   const coords = await getCurrentLocation();
 
   // Create a FormData object to send the audio file and optional coordinates
@@ -19,8 +24,9 @@ export async function submitAudio(audioBlob: Blob): Promise<JobCreateResponse> {
   if (coords?.longitude != null) formData.append("longitude", String(coords.longitude));
 
   // Make the POST request
-  const response = await fetch("/api/jobs/", { method: "POST", body: formData });
+  const response = await fetch("/api/jobs/", { method: "POST", body: formData, signal });
 
   if (!response.ok) throw new Error(`Upload failed: ${response.status}`);
-  return response.json();
+  const job = (await response.json()) as JobCreateResponse;
+  return { ...job, locationUsed: coords != null };
 }
