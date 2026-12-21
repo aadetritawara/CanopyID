@@ -66,7 +66,9 @@ SUMMARY_PROMPT = ChatPromptTemplate.from_template("""
 
 
 llm = ChatGroq(
-    model="llama-3.1-8b-instant",
+    # Groq retired the Llama chat models; check the current list with
+    # GET https://api.groq.com/openai/v1/models if this 404s again
+    model="openai/gpt-oss-20b",
     api_key=settings.GROQ_API_KEY,
     temperature=0,
 )
@@ -110,4 +112,8 @@ async def langchain_classification_summary(
         results = await asyncio.gather(*[summarise_one(b) for b in unique_birds])
         return dict(results)
     except Exception as e:
-        return {"error": f"Error generating LangChain summary: {e}"}
+        # log the real cause server-side; the user gets something readable
+        print(f"LangChain summary failed: {type(e).__name__}: {e}")
+        return {
+            "error": "We identified your birds, but couldn't generate their profiles just now."
+        }

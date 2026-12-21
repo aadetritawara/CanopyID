@@ -249,6 +249,8 @@ async def create_job(
         await db.rollback()
         raise
 
-    except Exception:
+    except Exception as e:
+        # log the real cause; the client only ever sees the generic message
+        print(f"Job creation failed: {type(e).__name__}: {e}")
         await db.rollback()
         raise HTTPException(status_code=500, detail="Job creation failed.")
