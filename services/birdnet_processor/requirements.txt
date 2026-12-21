@@ -1,4 +1,4 @@
-birdnetlib
+birdnetlib==0.18.1
 ai-edge-litert
 librosa
 audioread  # birdnetlib imports it directly; newer librosa no longer pulls it in

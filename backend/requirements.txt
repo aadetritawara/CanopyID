@@ -1,6 +1,6 @@
 fastapi[standard]
 sse-starlette
-sqlalchemy
+sqlalchemy[asyncio]
 psycopg2-binary
 redis[hiredis]
 langchain
@@ -8,11 +8,3 @@ langchain-community
 wikipedia
 langchain-groq
 asyncpg
-
-
-# test requirements:
-birdnetlib
-pytest-asyncio
-librosa
-ai_edge_litert
-resampy

@@ -14,7 +14,9 @@ from sse_starlette.sse import EventSourceResponse
 router = APIRouter()
 
 r = redis.Redis(
-    host=os.environ.get("REDIS_HOST", "redis"), port=6379, decode_responses=True
+    host=os.environ.get("REDIS_HOST", "redis"),
+    port=int(os.environ.get("REDIS_PORT", "6379")),
+    decode_responses=True,
 )
 
 # directory shared with the worker container; overridable so tests can use a tmp dir
@@ -24,7 +26,7 @@ UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/data/uploads")
 async def get_classified_birds(job_id: int, db: AsyncSession) -> list[dict]:
     """
     Helper function to query the Bird table for bird classifications related to a specific job_id.
-    Called after the Lambda finishes classifying, to get the classifications to send to the frontend.
+    Called after the worker finishes classifying.
     """
 
     # query the Bird table for classifications related to this job_id
@@ -88,17 +90,24 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
         }
 
         async for message in pubsub.listen():
-            # waiting for Redis messages
-
-            # skipping subscription confirmation message sent by Redis on first subscribe, and any other non message types
-            if message["type"] != "message":
+            if message["type"] == "subscribe":
+                # Redis Pub/Sub has no history. Once Redis acknowledges the
+                # subscription, check for a result committed before we joined.
+                # Later notifications are already queued on this connection.
+                saved = await db.scalar(select(Job.status).where(Job.id == job_id))
+                await db.rollback()  # release the read transaction while waiting
+                if saved not in (Status.CLASSIFIED, Status.FAILED):
+                    continue
+                payload = {"status": saved.value}
+            elif message["type"] == "message":
+                payload = json.loads(message["data"])
+            else:
                 continue
 
             # check if the frontend disconnected (tab closed, etc.)
             if await request.is_disconnected():
                 break
 
-            payload = json.loads(message["data"])
             event_type = payload.get("status")
 
             if event_type == "failed":
@@ -110,7 +119,6 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                 break  # close the generator since the job is done
 
             elif event_type == "classified":
-                # lambda finished classifying, get classifications from bird db for this job_id
                 classifications = await get_classified_birds(job_id, db)
 
                 # sending bird classifications and sse update to frontend
@@ -181,7 +189,7 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
     finally:
         # clean up the Redis subscription, even if client disconnects
         await pubsub.unsubscribe(f"job:{job_id}")
-        await pubsub.close()
+        await pubsub.aclose()
 
 
 @router.get("/{job_id}/stream", response_class=EventSourceResponse)
