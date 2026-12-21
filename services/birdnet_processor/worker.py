@@ -11,6 +11,7 @@ except ImportError:
 
 import json
 import os
+import subprocess
 
 import psycopg2
 import redis
@@ -40,6 +41,20 @@ analyzer = Analyzer()
 print("Model loaded.")
 
 
+def transcode_to_wav(src_path, dest_path):
+    """
+    Convert the browser's recording to WAV before analysis.
+
+    librosa reads audio through libsndfile, which handles wav/flac/mp3 but not
+    the webm/opus that MediaRecorder produces, so ffmpeg has to bridge the gap.
+    """
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", src_path, "-ar", "48000", "-ac", "1", dest_path],
+        check=True,
+        capture_output=True,
+    )
+
+
 def process_job(current_job_id):
     global connection
     global r
@@ -49,6 +64,7 @@ def process_job(current_job_id):
         connection = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
 
     tmp_file_path = f"{UPLOADS_DIR}/{current_job_id}.webm"
+    wav_file_path = f"{UPLOADS_DIR}/{current_job_id}.wav"
 
     try:
         with connection.cursor() as cursor:
@@ -68,15 +84,25 @@ def process_job(current_job_id):
             """
 
             cursor.execute(select_query, (current_job_id,))
-            select_result = cursor.fetchone()
+            job_info = cursor.fetchone()
 
-            if select_result is None:
+            if job_info is None:
                 raise Exception(f"Job ID {current_job_id} not found in database.")
 
+            transcode_to_wav(tmp_file_path, wav_file_path)
+
+            # Latitude/longitude plus a date switch on BirdNET's species range
+            # model, which discards detections that don't occur at this place in
+            # this season. Both coordinates and either date or week_48 are
+            # required for it to engage; when the user denied location access we
+            # pass None and the analyzer falls back to the global species list.
             recording = Recording(
                 analyzer,
-                tmp_file_path,
-                min_conf=0.25,
+                wav_file_path,
+                lat=job_info["latitude"],
+                lon=job_info["longitude"],
+                date=job_info["created_at"],
+                min_conf=0.35,
             )
             recording.analyze()
             print(f"Found {len(recording.detections)} detections.")
@@ -167,19 +193,35 @@ def process_job(current_job_id):
         except Exception as redis_err:
             print(f"Failed to publish error to Redis: {redis_err}")
     finally:
-        # clean up the uploaded file now that it has been classified
-        if tmp_file_path and os.path.exists(tmp_file_path):
-            os.remove(tmp_file_path)
-            print(f"Deleted temporary file {tmp_file_path}")
+        # clean up the upload and its transcoded copy
+        for path in (tmp_file_path, wav_file_path):
+            if path and os.path.exists(path):
+                os.remove(path)
+                print(f"Deleted temporary file {path}")
 
 
 def main():
     """Block on the Redis queue and classify each job as it arrives."""
     print("Worker ready, waiting for jobs...")
     while True:
-        # LPUSH + BRPOP pop from opposite ends, so the longest-waiting job goes first
-        _, job_id_raw = r.brpop("classification_queue")
-        process_job(int(job_id_raw))
+        try:
+            # LPUSH + BRPOP pop from opposite ends, so the longest-waiting job
+            # goes first. The timeout makes an idle wait return None instead of
+            # holding one socket open indefinitely, which Docker's network
+            # eventually drops out from under us.
+            queued = r.brpop("classification_queue", timeout=30)
+        except redis.exceptions.TimeoutError:
+            # the socket read deadline and the 30s BRPOP deadline race each
+            # other; nothing is wrong, there just wasn't any work
+            continue
+        except redis.exceptions.ConnectionError:
+            print("Redis connection lost while waiting for jobs. Retrying...")
+            continue
+
+        if queued is None:
+            continue  # nothing queued in this window, keep waiting
+
+        process_job(int(queued[1]))
 
 
 # guarded so tests can import process_job without entering the blocking loop
