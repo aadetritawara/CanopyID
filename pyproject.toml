@@ -1,0 +1,14 @@
+[tool.ruff]
+# Pinning the rule set explicitly keeps CI deterministic across ruff releases.
+exclude = ["backend/venv", "frontend/node_modules", "infrastructure"]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", # pycodestyle errors
+    "F", # pyflakes
+    "I", # import sorting
+]
+ignore = [
+    "E501", # line length is left to the formatter
+]

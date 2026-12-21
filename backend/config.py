@@ -2,7 +2,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-
     # Database settings
     POSTGRES_USER: str
     POSTGRES_PASSWORD: str

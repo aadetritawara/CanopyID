@@ -25,9 +25,9 @@ class JobResponse(BaseModel):
     longitude: Optional[float] = None
 
     result_profile: Optional[str] = None  # optional until langchain is done
-    classifications: List[BirdResponse] = (
-        []
-    )  # empty until worker done with bird classification
+    classifications: List[
+        BirdResponse
+    ] = []  # empty until worker done with bird classification
 
 
 class JobCreateResponse(BaseModel):
