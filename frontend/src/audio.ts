@@ -5,9 +5,10 @@ const stopBtn = document.querySelector<HTMLButtonElement>("#stopBtn")!;
 const submitBtn = document.querySelector<HTMLButtonElement>("#submitBtn")!;
 const retakeBtn = document.querySelector<HTMLButtonElement>("#retakeBtn")!;
 const timerDisplay = document.querySelector<HTMLDivElement>("#timerDisplay")!;
-
+const statusText = document.querySelector<HTMLDivElement>("#statusText")!;
 const audioPlayback = document.querySelector<HTMLAudioElement>("#audioPlayback")!;
 
+const IDLE_STATUS = "Ready to record (Max 60s)";
 
 // Object URLs are held by the document until revoked, so the previous one is
 // released every time a new recording replaces it.
@@ -65,52 +66,68 @@ function updateTimerUI(seconds: number) {
   timerDisplay.textContent = `${mins}:${secs}`;
 }
 
+function setStatus(message: string) {
+  statusText.textContent = message;
+}
+
+// Recorder State
 let mediaRecorder: MediaRecorder | null = null;
-let chunks: Blob[] = []; 
+let mediaStream: MediaStream | null = null;
+let chunks: Blob[] = [];
 
 // Variable to store the finalized audio blob
-let currentAudioBlob: Blob | null = null; 
+let currentAudioBlob: Blob | null = null;
 
-// Callback to execute when submit is clicked
+let isRequestingMic = false;
+
+// Callbacks registered from main.ts
 let onSubmitCallback: ((blob: Blob) => void) | null = null;
 
-// Exported function to register the callback from main.ts
 export function onAudioSubmit(callback: (blob: Blob) => void) {
   onSubmitCallback = callback;
 }
 
-if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-  navigator.mediaDevices
-    .getUserMedia({ audio: true })
-    .then((stream) => {
-      mediaRecorder = new MediaRecorder(stream);
+/**
+ * The microphone is only opened after the user actually asks to record, and its
+ * tracks are released the moment a recording finishes. Opening the stream at
+ * page load would fire the permission prompt before the visitor has shown any
+ * intent to record, and would keep the browser's recording indicator lit for
+ * the entire visit.
+ */
+async function acquireMicrophone(): Promise<MediaRecorder> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  mediaStream = stream;
 
-      mediaRecorder.ondataavailable = (e) => {
-        chunks.push(e.data);
-      };
+  const recorder = new MediaRecorder(stream);
 
-      mediaRecorder.onstop = () => {
-        // Store the blob in our module-scoped variable
-        currentAudioBlob = new Blob(chunks, { type: "audio/webm;codecs=opus" });
-        setPlaybackSource(currentAudioBlob);
-        console.log("Recording complete! Audio blob ready:", currentAudioBlob);
-      };
-    })
-    .catch((err) => {
-      console.error(`The following getUserMedia error occurred: ${err}`);
-    });
-} else {
-  console.log("getUserMedia not supported on your browser!");
+  recorder.ondataavailable = (e) => {
+    chunks.push(e.data);
+  };
+
+  recorder.onstop = () => {
+    // Store the blob in our module-scoped variable
+    currentAudioBlob = new Blob(chunks, { type: "audio/webm;codecs=opus" });
+
+    // Hand the same audio to the playback element so the results timeline
+    // can replay individual detections
+    setPlaybackSource(currentAudioBlob);
+    console.log("Recording complete! Audio blob ready:", currentAudioBlob);
+
+    releaseMicrophone();
+  };
+
+  return recorder;
 }
 
-startBtn.addEventListener("click", () => {
-  if (!mediaRecorder) {
-    console.warn("Please allow microphone access to proceed.");
-    return;
-  }
+function releaseMicrophone() {
+  mediaStream?.getTracks().forEach((track) => track.stop());
+  mediaStream = null;
+}
 
+function beginRecording() {
   startBtn.classList.add("hidden");
   stopBtn.classList.remove("hidden");
+  setStatus("Recording…");
 
   elapsedSeconds = 0;
   updateTimerUI(elapsedSeconds);
@@ -124,18 +141,46 @@ startBtn.addEventListener("click", () => {
     }
   }, 1000);
 
-  mediaRecorder.start();
+  mediaRecorder!.start();
+}
+
+startBtn.addEventListener("click", async () => {
+  if (isRequestingMic) return;
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setStatus("Recording isn't supported in this browser.");
+    return;
+  }
+
+  isRequestingMic = true;
+  startBtn.disabled = true;
+  setStatus("Waiting for microphone access…");
+
+  try {
+    mediaRecorder = await acquireMicrophone();
+    // only reached once the user has granted access, so the timer and the
+    // recorder both start from zero at the moment recording is actually live
+    beginRecording();
+  } catch {
+    mediaRecorder = null;
+    releaseMicrophone();
+    setStatus("Microphone access was blocked — allow it to record.");
+  } finally {
+    isRequestingMic = false;
+    startBtn.disabled = false;
+  }
 });
 
 stopBtn.addEventListener("click", () => {
   stopBtn.classList.add("hidden");
   submitBtn.classList.remove("hidden");
   retakeBtn.classList.remove("hidden");
+  setStatus("Recorded — submit to identify, or retake.");
 
   if (timerInterval) clearInterval(timerInterval);
 
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
-      mediaRecorder.stop();
+    mediaRecorder.stop();
   }
 });
 
@@ -145,23 +190,25 @@ export function resetRecording() {
   startBtn.classList.remove("hidden");
 
   if (timerInterval) clearInterval(timerInterval);
-  
+
   elapsedSeconds = 0;
   updateTimerUI(0);
+  setStatus(IDLE_STATUS);
 
   // Clear recorded audio chunks and the stored blob
   chunks = [];
   currentAudioBlob = null;
+  mediaRecorder = null;
+  releaseMicrophone();
   clearPlaybackSource();
 }
 
 retakeBtn.addEventListener("click", resetRecording);
 
-// NEW: Add the click listener for the submit button
 submitBtn.addEventListener("click", () => {
   if (currentAudioBlob && onSubmitCallback) {
     // Pass the blob to whatever main.ts defined
-    onSubmitCallback(currentAudioBlob); 
+    onSubmitCallback(currentAudioBlob);
   } else {
     console.warn("No audio recorded yet!");
   }
