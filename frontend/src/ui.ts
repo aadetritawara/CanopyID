@@ -28,11 +28,6 @@ function formatTimestamp(seconds: number): string {
   return `${mins}:${secs}`;
 }
 
-/* ── Timeline ──────────────────────────────────────────────────────────────
-   Every detection the worker reports is drawn as a block on a per-species
-   row, laid out against the recording's real length. Clicking a block seeks
-   the playback element to that detection and plays just that window.        */
-
 const audioPlayback = document.querySelector<HTMLAudioElement>("#audioPlayback");
 
 let classifications: Classification[] = [];
@@ -43,12 +38,6 @@ function segmentKey(classification: Classification): string {
   return `${classification.bird_name}:${classification.start_time}:${classification.end_time}`;
 }
 
-/**
- * Detections are positioned against the recording's real duration, falling back
- * to the recording cap while the audio element is still loading its metadata.
- * Laying out against MAX_SECONDS would squash a 10s recording into the left
- * sixth of the track.
- */
 function timelineDuration(): number {
   const duration = audioPlayback?.duration;
   return duration && Number.isFinite(duration) && duration > 0 ? duration : MAX_SECONDS;
@@ -68,7 +57,6 @@ function applyActiveStyles(): void {
 }
 
 function playSegment(classification: Classification): void {
-  // nothing recorded to play (e.g. a page reloaded straight into a stream)
   if (!audioPlayback || !audioPlayback.src) return;
 
   activeSegmentKey = segmentKey(classification);
@@ -78,8 +66,7 @@ function playSegment(classification: Classification): void {
   stopAtSeconds = classification.end_time;
 
   audioPlayback.play().catch(() => {
-    // the click should satisfy the autoplay policy; if it doesn't, the user can
-    // still use the native controls rather than the timeline
+    // Native controls remain available if scripted playback is blocked.
   });
 }
 
@@ -89,7 +76,6 @@ function buildSegment(classification: Classification, duration: number): HTMLBut
   segment.dataset.segmentKey = segmentKey(classification);
   segment.className = "absolute h-full bg-emerald-500 rounded-md hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-[filter] cursor-pointer";
   segment.style.left = `${percentOf(classification.start_time, duration)}%`;
-  // keep a hair of width so a very short detection stays clickable
   segment.style.width = `${Math.max(percentOf(classification.end_time - classification.start_time, duration), 0.6)}%`;
   segment.title = `${formatTimestamp(classification.start_time)} - ${formatTimestamp(classification.end_time)} · ${Math.round(classification.confidence_score * 100)}% confidence · click to replay`;
   segment.setAttribute(
@@ -122,9 +108,6 @@ function drawTimeline(): void {
   timeline.innerHTML = "";
 
   if (classifications.length === 0) {
-    // A silent timeline is the normal outcome for a quiet recording, but it
-    // reads as a broken feature unless the empty state explains itself and the
-    // "click a block" hint is taken away.
     status.textContent = "";
     hint?.classList.add("hidden");
     timeline.innerHTML = `
@@ -144,7 +127,6 @@ function drawTimeline(): void {
 
   const duration = timelineDuration();
 
-  // Map preserves insertion order, so species appear in order of first detection
   const byBird = new Map<string, Classification[]>();
   for (const classification of classifications) {
     const detections = byBird.get(classification.bird_name);
@@ -192,10 +174,7 @@ export function renderTimeline(incoming: Classification[]): void {
 }
 
 if (audioPlayback) {
-  // the real duration only arrives with the metadata; lay the timeline out
-  // again if detections beat the audio to it. durationchange matters too:
-  // a MediaRecorder webm starts at Infinity and only resolves to the true
-  // length once the recorder resolves it, so the first draw is provisional.
+  // MediaRecorder duration may remain infinite until the first seek.
   const redraw = () => {
     if (classifications.length > 0) drawTimeline();
   };
@@ -211,7 +190,6 @@ if (audioPlayback) {
       playhead.style.left = `${position}%`;
     });
 
-    // a clicked detection only plays its own window
     if (stopAtSeconds !== null && !audioPlayback.paused && audioPlayback.currentTime >= stopAtSeconds) {
       audioPlayback.pause();
       stopAtSeconds = null;

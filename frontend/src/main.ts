@@ -23,8 +23,7 @@ function showPage(detections: boolean) {
   window.scrollTo(0, 0);
 }
 
-// The recording and live stream exist only in this tab. A refresh or Forward
-// after discarding a recording can't restore them from the URL alone.
+// Recordings and streams cannot be restored from browser history.
 function restoreRecorder() {
   if (location.pathname === "/detections") history.replaceState(null, "", "/");
   if (!activeRequest) return;

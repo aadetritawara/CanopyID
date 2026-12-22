@@ -10,17 +10,9 @@ const audioPlayback = document.querySelector<HTMLAudioElement>("#audioPlayback")
 
 const IDLE_STATUS = "Ready to record (Max 60s)";
 
-// Object URLs are held by the document until revoked, so the previous one is
-// released every time a new recording replaces it.
 let playbackUrl: string | null = null;
 
-/**
- * Chrome reports Infinity for the duration of a webm produced by
- * MediaRecorder, because the container is finalised without one. Seeking far
- * past the end forces the browser to work out the real length, after which the
- * timeline stops falling back to the 60s recording cap and lays out against the
- * actual audio.
- */
+// Seeking past the end resolves missing MediaRecorder WebM duration in Chrome.
 function resolveInfiniteDuration() {
   if (audioPlayback.duration !== Infinity) return;
 
@@ -51,11 +43,10 @@ function clearPlaybackSource() {
 
   playbackUrl = null;
   audioPlayback.removeAttribute("src");
-  audioPlayback.load(); // reset the element so a stale duration isn't kept
+  audioPlayback.load();
   audioPlayback.classList.add("hidden");
 }
 
-// Timer State
 let timerInterval: number | undefined;
 let elapsedSeconds = 0;
 export const MAX_SECONDS = 60;
@@ -70,30 +61,20 @@ function setStatus(message: string) {
   statusText.textContent = message;
 }
 
-// Recorder State
 let mediaRecorder: MediaRecorder | null = null;
 let mediaStream: MediaStream | null = null;
 let chunks: Blob[] = [];
 
-// Variable to store the finalized audio blob
 let currentAudioBlob: Blob | null = null;
 
 let isRequestingMic = false;
 
-// Callbacks registered from main.ts
 let onSubmitCallback: ((blob: Blob) => void) | null = null;
 
 export function onAudioSubmit(callback: (blob: Blob) => void) {
   onSubmitCallback = callback;
 }
 
-/**
- * The microphone is only opened after the user actually asks to record, and its
- * tracks are released the moment a recording finishes. Opening the stream at
- * page load would fire the permission prompt before the visitor has shown any
- * intent to record, and would keep the browser's recording indicator lit for
- * the entire visit.
- */
 async function acquireMicrophone(): Promise<MediaRecorder> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   mediaStream = stream;
@@ -105,11 +86,8 @@ async function acquireMicrophone(): Promise<MediaRecorder> {
   };
 
   recorder.onstop = () => {
-    // Store the blob in our module-scoped variable
     currentAudioBlob = new Blob(chunks, { type: "audio/webm;codecs=opus" });
 
-    // Hand the same audio to the playback element so the results timeline
-    // can replay individual detections
     setPlaybackSource(currentAudioBlob);
     console.log("Recording complete! Audio blob ready:", currentAudioBlob);
 
@@ -158,8 +136,6 @@ startBtn.addEventListener("click", async () => {
 
   try {
     mediaRecorder = await acquireMicrophone();
-    // only reached once the user has granted access, so the timer and the
-    // recorder both start from zero at the moment recording is actually live
     beginRecording();
   } catch {
     mediaRecorder = null;
@@ -195,7 +171,6 @@ export function resetRecording() {
   updateTimerUI(0);
   setStatus(IDLE_STATUS);
 
-  // Clear recorded audio chunks and the stored blob
   chunks = [];
   currentAudioBlob = null;
   mediaRecorder = null;
@@ -207,7 +182,6 @@ retakeBtn.addEventListener("click", resetRecording);
 
 submitBtn.addEventListener("click", () => {
   if (currentAudioBlob && onSubmitCallback) {
-    // Pass the blob to whatever main.ts defined
     onSubmitCallback(currentAudioBlob);
   } else {
     console.warn("No audio recorded yet!");
