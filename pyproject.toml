@@ -1,5 +1,4 @@
 [tool.ruff]
-# Pinning the rule set explicitly keeps CI deterministic across ruff releases.
 exclude = ["backend/venv", "frontend/node_modules", "infrastructure"]
 target-version = "py312"
 

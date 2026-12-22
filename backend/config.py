@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file="../.env.dev",
         env_file_encoding="utf-8",
-        extra="ignore",  # TODO: change in prod
+        extra="ignore",
     )
 
 

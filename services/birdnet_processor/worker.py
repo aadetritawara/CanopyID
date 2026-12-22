@@ -3,8 +3,7 @@ import sys
 try:
     import ai_edge_litert as litert
 
-    # creates a fake tflite_runtime module in memory
-    # so when birdnetlib does 'import tflite_runtime', it gets LiteRT instead.
+    # birdnetlib imports LiteRT under its legacy module name.
     sys.modules["tflite_runtime"] = litert
 except ImportError:
     pass
@@ -27,7 +26,6 @@ r = redis.Redis(
     decode_responses=True,
 )
 
-# directory shared with the backend container; overridable so tests can use a tmp dir
 UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/data/uploads")
 
 connection = None
@@ -39,19 +37,13 @@ except Exception as e:
     print(f"Database connection failed: {e}")
     raise e
 
-# Load and initialize the BirdNET-Analyzer models
 print("Loading BirdNET Analyzer model...")
 analyzer = Analyzer()
 print("Model loaded.")
 
 
 def transcode_to_wav(src_path, dest_path):
-    """
-    Convert the browser's recording to WAV before analysis.
-
-    librosa reads audio through libsndfile, which handles wav/flac/mp3 but not
-    the webm/opus that MediaRecorder produces, so ffmpeg has to bridge the gap.
-    """
+    """Decode browser WebM to 48 kHz mono WAV for BirdNET."""
     subprocess.run(
         ["ffmpeg", "-y", "-i", src_path, "-ar", "48000", "-ac", "1", dest_path],
         check=True,
@@ -63,7 +55,6 @@ def process_job(current_job_id):
     global connection
     global r
 
-    # reconnect if connection dropped
     if connection.closed != 0:
         connection = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
 
@@ -95,11 +86,7 @@ def process_job(current_job_id):
 
             transcode_to_wav(tmp_file_path, wav_file_path)
 
-            # Latitude/longitude plus a date switch on BirdNET's species range
-            # model, which discards detections that don't occur at this place in
-            # this season. Both coordinates and either date or week_48 are
-            # required for it to engage; when the user denied location access we
-            # pass None and the analyzer falls back to the global species list.
+            # Seasonal filtering requires coordinates and an observation date.
             recording = Recording(
                 analyzer,
                 wav_file_path,
@@ -128,7 +115,6 @@ def process_job(current_job_id):
                     ),
                 )
 
-            # after inserting all detections, update the Job status to 'CLASSIFIED'
             update_job_query = """
                             UPDATE jobs 
                             SET status = 'CLASSIFIED' 
@@ -140,7 +126,6 @@ def process_job(current_job_id):
             print("Successfully saved all detections to database.")
 
             try:
-                # publish to Redis stream for SSE updates
                 r.publish(
                     f"job:{current_job_id}",
                     json.dumps(
@@ -158,7 +143,6 @@ def process_job(current_job_id):
                     decode_responses=True,
                 )
 
-                # try publishing again after reconnecting
                 r.publish(
                     f"job:{current_job_id}",
                     json.dumps(
@@ -172,11 +156,9 @@ def process_job(current_job_id):
     except Exception as e:
         print(f"Error classifying {current_job_id}: {e}")
 
-        # roll back the transaction if anything fails to prevent partial data
         if connection:
             connection.rollback()
             try:
-                # update job status to 'failed' in case of any processing error
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "UPDATE jobs SET status = 'FAILED' WHERE id = %s;",
@@ -199,7 +181,6 @@ def process_job(current_job_id):
         except Exception as redis_err:
             print(f"Failed to publish error to Redis: {redis_err}")
     finally:
-        # clean up the upload and its transcoded copy
         for path in (tmp_file_path, wav_file_path):
             if path and os.path.exists(path):
                 os.remove(path)
@@ -211,25 +192,20 @@ def main():
     print("Worker ready, waiting for jobs...")
     while True:
         try:
-            # LPUSH + BRPOP pop from opposite ends, so the longest-waiting job
-            # goes first. The timeout makes an idle wait return None instead of
-            # holding one socket open indefinitely, which Docker's network
-            # eventually drops out from under us.
+            # BRPOP pairs with LPUSH to preserve FIFO order.
             queued = r.brpop("classification_queue", timeout=30)
         except redis.exceptions.TimeoutError:
-            # the socket read deadline and the 30s BRPOP deadline race each
-            # other; nothing is wrong, there just wasn't any work
+            # Socket and BRPOP timeouts can expire together on an idle queue.
             continue
         except redis.exceptions.ConnectionError:
             print("Redis connection lost while waiting for jobs. Retrying...")
             continue
 
         if queued is None:
-            continue  # nothing queued in this window, keep waiting
+            continue
 
         process_job(int(queued[1]))
 
 
-# guarded so tests can import process_job without entering the blocking loop
 if __name__ == "__main__":
     main()

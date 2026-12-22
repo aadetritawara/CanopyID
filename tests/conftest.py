@@ -14,8 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-# Set these before importing the application: its connections are module globals.
-# Do not inherit database details, tracing, upload paths or API keys from dev.
+# The API and worker initialize connections at import time.
 for line in (ROOT / "tests/test.env").read_text().splitlines():
     if line and not line.startswith("#"):
         key, value = line.split("=", 1)
@@ -82,21 +81,14 @@ def queue():
 
 @pytest.fixture(scope="session")
 def webm_audio(tmp_path_factory):
-    """Encode real WebM/Opus like the browser rather than renaming MP3 bytes."""
     dest = tmp_path_factory.mktemp("recordings")
 
     def encode(name):
         output = dest / f"{name}.webm"
         if not output.exists():
             source = ROOT / "tests/test_assets" / f"{name}.mp3"
-            filters = []
-            if name == "SongSparrow":
-                # Center this short clip in BirdNET's first 3-second window.
-                # A local alternative recording can be supplied without committing it.
-                if os.getenv("CANOPY_SPARROW_FIXTURE"):
-                    source = Path(os.environ["CANOPY_SPARROW_FIXTURE"])
-                else:
-                    filters = ["-af", "adelay=1000:all=1,apad=whole_dur=6"]
+            if name == "SongSparrow" and os.getenv("CANOPY_SPARROW_FIXTURE"):
+                source = Path(os.environ["CANOPY_SPARROW_FIXTURE"])
             subprocess.run(
                 [
                     "ffmpeg",
@@ -105,7 +97,6 @@ def webm_audio(tmp_path_factory):
                     "-i",
                     str(source),
                     "-vn",
-                    *filters,
                     "-c:a",
                     "libopus",
                     "-b:a",

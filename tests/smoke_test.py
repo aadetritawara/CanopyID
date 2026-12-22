@@ -12,14 +12,12 @@ pytestmark = pytest.mark.smoke
 
 BASE_URL = "http://127.0.0.1:18080"
 
-# The worker loads the BirdNET model on first start, so the first job through a
-# cold stack is much slower than steady state.
+# Allow for a cold BirdNET startup.
 CLASSIFY_TIMEOUT_SECONDS = 240
 STACK_TIMEOUT_SECONDS = 120
 
 
 def wait_for_stack() -> None:
-    """Block until the API answers, so a slow boot isn't reported as a failure."""
     deadline = time.time() + STACK_TIMEOUT_SECONDS
     while time.time() < deadline:
         try:
@@ -35,7 +33,6 @@ def wait_for_stack() -> None:
 
 
 def wait_for_status(db_url: str, job_id: int, target: str) -> str:
-    """Poll the job row until it reaches `target` or fails."""
     deadline = time.time() + CLASSIFY_TIMEOUT_SECONDS
     last_status = None
 
@@ -60,13 +57,7 @@ def wait_for_status(db_url: str, job_id: int, target: str) -> str:
 
 
 def test_uploaded_audio_is_classified_end_to_end(db_url, webm_audio):
-    """
-    Upload through nginx and let the real worker container do the work.
-
-    This stops at CLASSIFIED rather than COMPLETED on purpose: the transition to
-    SUMMARIZING/COMPLETED is driven by the SSE endpoint, so it only happens while
-    a client is connected to the stream.
-    """
+    # Without a stream, classification stops at CLASSIFIED.
     wait_for_stack()
 
     with webm_audio("SongSparrow").open("rb") as audio:
@@ -92,7 +83,6 @@ def test_uploaded_audio_is_classified_end_to_end(db_url, webm_audio):
 
 
 def test_late_sse_connection_finishes_silent_job(db_url, webm_audio):
-    """Connect after the Redis notification, not during a timing-dependent sleep."""
     wait_for_stack()
     response = httpx.post(
         f"{BASE_URL}/api/jobs/",
