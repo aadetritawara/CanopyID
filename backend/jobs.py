@@ -1,41 +1,41 @@
-from sqlalchemy import select, update
-import asyncio
-import boto3
-from fastapi import status, APIRouter, Depends, HTTPException, Request
-from botocore.exceptions import ClientError
-from pydantic_schemas import JobCreateResponse, JobResponse, JobCreate
+import json
+import os
+
+import redis.asyncio as redis
 from db.database import get_db
-from db.models import Job, Bird, Status
+from db.models import Bird, Job, Status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile, status
 from langChain import langchain_classification_summary
+from pydantic_schemas import JobCreateResponse
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
-import redis.asyncio as redis
-import json
 
 router = APIRouter()
 
-r = redis.Redis(host="redis", port=6379, decode_responses=True)
+r = redis.Redis(
+    host=os.environ.get("REDIS_HOST", "redis"),
+    port=int(os.environ.get("REDIS_PORT", "6379")),
+    decode_responses=True,
+)
+
+UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/data/uploads")
 
 
 async def get_classified_birds(job_id: int, db: AsyncSession) -> list[dict]:
-    """
-    Helper function to query the Bird table for bird classifications related to a specific job_id.
-    Called after the Lambda finishes classifying, to get the classifications to send to the frontend.
-    """
+    """Return detections and advance the job to SUMMARIZING."""
 
-    # query the Bird table for classifications related to this job_id
     query = select(
         Bird.bird_name, Bird.confidence_score, Bird.start_time, Bird.end_time
     ).where(Bird.job_id == job_id)
     birds = await db.execute(query)
 
-    # update the Job status to summarizing
     update_query = update(Job).where(Job.id == job_id).values(status=Status.SUMMARIZING)
 
     await db.execute(update_query)
     await db.commit()
 
-    return [dict(row) for row in birds.mappings().all()]  # convert rows into plain, JSON-serializable dicts
+    return [dict(row) for row in birds.mappings().all()]
 
 
 async def update_db_with_langchain_result(
@@ -60,17 +60,11 @@ async def update_db_with_langchain_result(
 
 
 async def job_event_generator(job_id: int, request, db: AsyncSession):
-    """
-    Generate server-sent events for a given job_id by subscribing to a Redis channel.
-    Yields events one at a time and streams each yield to the client.
-    Function only exits when the job is done or the client disconnects.
-    """
+    """Stream job updates until completion or client disconnect."""
     pubsub = r.pubsub()
-    # only continue once we've successfully subscribed to the Redis channel for this job_id
     await pubsub.subscribe(f"job:{job_id}")
 
     try:
-        # upon connection, send a submission confirmation
         yield {
             "event": "submit_confirmation",
             "data": json.dumps(
@@ -82,17 +76,21 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
         }
 
         async for message in pubsub.listen():
-            # waiting for Redis messages
-
-            # skipping subscription confirmation message sent by Redis on first subscribe, and any other non message types
-            if message["type"] != "message":
+            if message["type"] == "subscribe":
+                # Read after subscribing: Redis Pub/Sub does not replay earlier results.
+                saved = await db.scalar(select(Job.status).where(Job.id == job_id))
+                await db.rollback()  # release the read transaction while waiting
+                if saved not in (Status.CLASSIFIED, Status.FAILED):
+                    continue
+                payload = {"status": saved.value}
+            elif message["type"] == "message":
+                payload = json.loads(message["data"])
+            else:
                 continue
 
-            # check if the frontend disconnected (tab closed, etc.)
             if await request.is_disconnected():
                 break
 
-            payload = json.loads(message["data"])
             event_type = payload.get("status")
 
             if event_type == "failed":
@@ -101,14 +99,11 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                     "event": "complete",
                     "data": json.dumps({"status": "failed", "message": content}),
                 }
-                break  # close the generator since the job is done
+                break
 
             elif event_type == "classified":
-
-                # lambda finished classifying, get classifications from bird db for this job_id
                 classifications = await get_classified_birds(job_id, db)
 
-                # sending bird classifications and sse update to frontend
                 yield {
                     "event": "classified",
                     "data": json.dumps(
@@ -120,16 +115,13 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                     ),
                 }
 
-                # check if the frontend disconnected (tab closed, etc.)
                 if await request.is_disconnected():
                     break
 
-                # find common names of all classified birds
                 unique_birds = set(
                     [classification["bird_name"] for classification in classifications]
                 )
 
-                # get additional context information (user's location, date of recording) from the Job table to feed into LangChain prompt
                 query = select(Job.latitude, Job.longitude, Job.created_at).where(
                     Job.id == job_id
                 )
@@ -137,12 +129,10 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                 result = await db.execute(query)
                 job_context_info = result.mappings().all()
 
-                # call lang chain helper function with context info and unique birds to generate a summary profile of the birds in the recording
                 classification_summary = await langchain_classification_summary(
                     unique_birds, job_context_info
                 )
 
-                # check if the summarized dictionary contains the 'error' key
                 if "error" in classification_summary:
                     content = classification_summary["error"]
                     await update_db_with_langchain_result(
@@ -156,7 +146,6 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                         job_id, error=False, result_profile=content, db=db
                     )
 
-                # send the generated profile(s) back to the frontend as an sse update
                 yield {
                     "event": "complete",
                     "data": json.dumps(
@@ -171,97 +160,65 @@ async def job_event_generator(job_id: int, request, db: AsyncSession):
                     ),
                 }
 
-                # break the loop since the task is finished
                 break
     finally:
-        # clean up the Redis subscription, even if client disconnects
         await pubsub.unsubscribe(f"job:{job_id}")
-        await pubsub.close()
-
-
-def get_presigned_upload_data(object_key: str) -> dict:
-    """
-    Generate a presigned S3 POST policy dictionary for the frontend.
-    Returns a dict containing 'url' and 'fields'.
-    """
-    s3_client = boto3.client("s3")
-    bucket_name = "canopy-id-bucket"
-
-    response = s3_client.generate_presigned_post(
-        Bucket=bucket_name,
-        Key=object_key,
-        Fields={"Content-Type": "audio/webm"},
-        Conditions=[
-            {"Content-Type": "audio/webm"},
-            ["content-length-range", 1, 2621440],  # limit file size to 2.5MB
-        ],
-        ExpiresIn=300,  # presigned URL expires in 5 minutes
-    )
-    return response
+        await pubsub.aclose()
 
 
 @router.get("/{job_id}/stream", response_class=EventSourceResponse)
 async def stream_job(job_id: int, request: Request, db: AsyncSession = Depends(get_db)):
-    """
-    Endpoint for streaming server-sent events related to a specific job_id.
-    The frontend will connect to this endpoint after creating a job and uploading the audio file,
-    and will listen for updates on the job status, classifications, and final profile result.
-    """
+    """Stream classification and profile results for an upload."""
     return EventSourceResponse(
         job_event_generator(job_id, request, db),
-        ping=15,  # ping every 15 seconds to prevent connection from being dropped due to being idle
+        ping=15,
     )
 
 
 @router.post("/", response_model=JobCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
-    job: JobCreate,
-    db: AsyncSession = Depends(
-        get_db
-    ),  # fresh db session for this request, automatically closed when done
+    file: UploadFile,
+    latitude: float | None = Form(None),
+    longitude: float | None = Form(None),
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Create a new job entry in the database with status PENDING, then return the job details along with a
-    presigned S3 URL for the frontend to upload the audio file to.
-    The S3 key is based on the job_id, so the Lambda can easily find it when triggered.
-    """
+    """Save a WebM recording and queue it for classification."""
 
-    # create a new job entry in the database with status PENDING
-    new_job = Job(status=Status.PENDING, latitude=job.latitude, longitude=job.longitude)
+    new_job = Job(status=Status.PENDING, latitude=latitude, longitude=longitude)
     db.add(new_job)
 
     try:
-        # Generate the ID for S3 to use
         await db.flush()
 
-        object_key = f"{new_job.id}.webm"
-        new_job.s3_file_key = object_key
+        dest_path = f"{UPLOADS_DIR}/{new_job.id}.webm"
 
-        try:
-            # Run the synchronous boto3 code in a separate thread so it doesn't block FastAPI
-            presigned_data = await asyncio.to_thread(
-                get_presigned_upload_data, object_key
-            )
-        except Exception:
+        if not (file.content_type or "").startswith("audio/webm"):
             raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to generate upload URL.",
+                status_code=415,
+                detail="Invalid file type. Only .webm files are accepted.",
             )
 
-        # No errors, save to DB permanently
+        if file.size > 2.5 * 1024 * 1024:
+            raise HTTPException(
+                status_code=413, detail="File size exceeds the 2.5MB limit."
+            )
+
+        contents = await file.read()
+        with open(dest_path, "wb") as f:
+            f.write(contents)
+
         await db.commit()
         await db.refresh(new_job)
 
-        return {"job_id": new_job.id, "upload_url": presigned_data}
+        await r.lpush("classification_queue", new_job.id)
+
+        return {"job_id": new_job.id}
 
     except HTTPException:
         await db.rollback()
         raise
 
-    except Exception:
-        # Database failed: trigger a 500 error
+    except Exception as e:
+        print(f"Job creation failed: {type(e).__name__}: {e}")
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Job creation failed.",
-        )
+        raise HTTPException(status_code=500, detail="Job creation failed.")

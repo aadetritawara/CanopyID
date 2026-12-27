@@ -1,23 +1,17 @@
-import wikipedia
-from config import settings
 import asyncio
 
-from langchain_groq import ChatGroq
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
+import wikipedia
+from config import settings
 from langchain_community.retrievers import WikipediaRetriever
-from langchain.tools import tool
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_groq import ChatGroq
 
 wikipedia.set_user_agent(settings.WIKIPEDIA_USER_AGENT)
 
 
 async def search_wikipedia(bird: str, max_chars: int = 2000) -> str:
-    """Search Wikipedia for information about a single bird species.
-
-    Args:
-        bird:      The bird's common name
-        max_chars: How many characters of the article to return.
-    """
+    """Return a bounded excerpt from the first Wikipedia result."""
     retriever = WikipediaRetriever(load_max_docs=1)
 
     try:
@@ -67,7 +61,7 @@ SUMMARY_PROMPT = ChatPromptTemplate.from_template("""
 
 
 llm = ChatGroq(
-    model="llama-3.1-8b-instant",
+    model="openai/gpt-oss-20b",
     api_key=settings.GROQ_API_KEY,
     temperature=0,
 )
@@ -79,19 +73,12 @@ async def langchain_classification_summary(
     unique_birds: set,
     job_context_info: list[dict],
 ) -> dict[str, str]:
-    """
-    Generate a summary profile of each classified bird using LangChain.
-
-    The LLM uses Wikipedia to fetch information about each bird.
-    It then generates a structured summary for each bird, including habitat, traits, and activity based on the user's location and date of recording.
-    """
+    """Generate one location-aware profile per species."""
 
     ctx = job_context_info[0]
 
-    # cap at 3 concurrent calls to stay within grok free tier
     semaphore = asyncio.Semaphore(3)
 
-    # run all birds concurrently
     async def summarise_one(bird: str) -> tuple[str, str]:
         async with semaphore:
             wiki_context = await search_wikipedia(bird)
@@ -111,4 +98,7 @@ async def langchain_classification_summary(
         results = await asyncio.gather(*[summarise_one(b) for b in unique_birds])
         return dict(results)
     except Exception as e:
-        return {"error": f"Error generating LangChain summary: {e}"}
+        print(f"LangChain summary failed: {type(e).__name__}: {e}")
+        return {
+            "error": "We identified your birds, but couldn't generate their profiles just now."
+        }

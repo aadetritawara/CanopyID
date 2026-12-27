@@ -2,7 +2,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-
     # Database settings
     POSTGRES_USER: str
     POSTGRES_PASSWORD: str
@@ -16,7 +15,9 @@ class Settings(BaseSettings):
     WIKIPEDIA_USER_AGENT: str
 
     model_config = SettingsConfigDict(
-        env_file="../.env.dev", env_file_encoding="utf-8", extra="ignore"
+        env_file="../.env.dev",
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
 

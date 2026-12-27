@@ -9,57 +9,18 @@ export async function getCurrentLocation(): Promise<GeolocationCoordinates | nul
   });
 }
 
-export async function createJob(): Promise<JobCreateResponse> {
-  const coords: GeolocationCoordinates | null = await getCurrentLocation();
+export async function submitAudio(audioBlob: Blob): Promise<JobCreateResponse> {
+  const coords = await getCurrentLocation();
 
-  const response: Response = await fetch("/api/jobs/", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      latitude: coords?.latitude ?? null,
-      longitude: coords?.longitude ?? null,
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Upload failed: ${response.status}`);
-  }
-
-  const data: JobCreateResponse = await response.json();
-  return data;
-}
-
-export async function uploadToS3(
-  upload_data: JobCreateResponse["upload_url"],
-  audioBlob: Blob,
-): Promise<void> {
-  const s3TargetUrl: string = upload_data.url;
-  const s3RequiredFields: Record<string, string> = upload_data.fields; // AWS credential fields
-
-  // Prepare the FormData for Amazon S3
+  // Create a FormData object to send the audio file and optional coordinates
   const formData = new FormData();
+  formData.append("file", audioBlob, "recording.webm");
+  if (coords?.latitude != null) formData.append("latitude", String(coords.latitude));
+  if (coords?.longitude != null) formData.append("longitude", String(coords.longitude));
 
-  // Loop through and append all AWS policy fields
-  Object.entries(s3RequiredFields).forEach(([key, value]) => {
-    formData.append(key, value);
-  });
+  // Make the POST request
+  const response = await fetch("/api/jobs/", { method: "POST", body: formData });
 
-  // Add the audio file to FormData
-  formData.append("file", audioBlob);
-
-  console.log(`Uploading file ...`);
-
-  const s3Response: Response = await fetch(s3TargetUrl, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!s3Response.ok) {
-    const xmlError = await s3Response.text();
-    throw new Error(`S3 Upload failed: ${xmlError}`);
-  }
-
-  console.log(`Success! File uploaded.`);
+  if (!response.ok) throw new Error(`Upload failed: ${response.status}`);
+  return response.json();
 }

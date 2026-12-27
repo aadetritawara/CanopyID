@@ -1,0 +1,7 @@
+# Test-only tooling. Application dependencies come from
+# backend/requirements.txt and services/birdnet_processor/requirements.txt
+pytest
+pytest-asyncio>=1.0
+httpx
+psycopg2-binary
+redis

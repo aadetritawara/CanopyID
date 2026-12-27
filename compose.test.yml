@@ -1,0 +1,14 @@
+# Overlay for tests/run.sh. Never use the development volumes, secrets or ports.
+services:
+  db:
+    env_file: !override [tests/test.env]
+    ports: !override ["127.0.0.1:15432:5432"]
+  redis:
+    env_file: !override [tests/test.env]
+    ports: !override ["127.0.0.1:16379:6379"]
+  backend:
+    env_file: !override [tests/test.env]
+  worker:
+    env_file: !override [tests/test.env]
+  nginx:
+    ports: !override ["127.0.0.1:18080:80"]

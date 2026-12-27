@@ -38,9 +38,16 @@ terraform.rc
 
 # Ignore virtual environment directories
 venv/
+.venv/
 __pycache__
-.env.prod
-.env.dev
+.env
+.env.*
+!.env.example
+*.pem
+*.tfplan
+tfplan
+.ruff_cache/
+.freebuff/
 *.pyc
 
 # Ignore zip files
@@ -48,6 +55,9 @@ __pycache__
 
 .vscode/
 .DS_Store
+.pytest_cache/
 
 # Claude
 docs/superpowers/
+.claude/
+.superpowers/

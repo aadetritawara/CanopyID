@@ -1,4 +1,4 @@
-import { createJob, uploadToS3 } from "./api";
+import { submitAudio } from "./api";
 import { startBirdStream } from "./stream";
 import { showNotification, renderTimelineItem, showFinalText, revealResults, clearResults } from "./ui";
 import { onAudioSubmit } from "./audio";
@@ -11,8 +11,7 @@ onAudioSubmit(async (audioBlob) => {
   activeEventSource?.close();
   clearResults();
   try {
-    const jobData = await createJob();
-    await uploadToS3(jobData.upload_url, audioBlob);
+    const jobData = await submitAudio(audioBlob);
     showNotification("Success", "Upload complete!");
 
     let photosPromise: Promise<BirdPhoto[]> | null = null;
