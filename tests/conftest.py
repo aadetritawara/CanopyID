@@ -49,8 +49,9 @@ def create_tables(request):
     import db.models  # noqa: F401
     from db.database import Base
     from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
 
-    engine = create_engine(DB_URL)
+    engine = create_engine(make_url(DB_URL).set(drivername="postgresql+psycopg2"))
     Base.metadata.create_all(engine)
     engine.dispose()
 
