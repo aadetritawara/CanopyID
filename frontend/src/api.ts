@@ -32,9 +32,7 @@ export async function submitAudio(audioBlob: Blob, signal: AbortSignal): Promise
 
   if (!response.ok) {
     throw new Error(
-      response.status === 404
-        ? "Upload failed (404): the API isn't reachable — is the backend running?"
-        : `Upload failed: ${response.status}`,
+      `We couldn't upload your recording (error ${response.status}). Please try again.`,
     );
   }
 
