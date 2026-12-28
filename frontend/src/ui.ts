@@ -10,25 +10,16 @@ function escapeHtml(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function showNotification(title: string, message: string): void {
-  const notification = document.createElement("div");
-  notification.className = "fixed bottom-4 right-4 bg-slate-900 text-white p-4 rounded-lg shadow-lg z-50 border border-slate-700 animate-bounce";
-  notification.innerHTML = `<strong>${escapeHtml(title)}:</strong> ${escapeHtml(message)}`;
-
-  document.body.appendChild(notification);
-
-  // Clean itself up automatically after 3 seconds
-  setTimeout(() => notification.remove(), 3000);
-}
-
-export function revealResults(): void {
-  const resultsSection = document.querySelector<HTMLElement>("#resultsSection")!;
-  resultsSection.classList.remove("hidden");
-}
-
 export function clearResults(): void {
   document.querySelector<HTMLElement>("#timeline")!.innerHTML = "";
   document.querySelector<HTMLElement>("#finalResults")!.innerHTML = "";
+  document.querySelector<HTMLElement>("#resultsStatus")!.textContent = "";
+
+  classifications = [];
+  activeSegmentKey = null;
+  stopAtSeconds = null;
+
+  document.querySelector<HTMLElement>("#timelineHint")!.classList.add("hidden");
 }
 
 function formatTimestamp(seconds: number): string {
@@ -37,38 +28,177 @@ function formatTimestamp(seconds: number): string {
   return `${mins}:${secs}`;
 }
 
-function getOrCreateTimelineRow(birdName: string): HTMLElement {
-  const timeline = document.querySelector<HTMLElement>("#timeline")!;
-  const existingRow = timeline.querySelector<HTMLElement>(`[data-bird-name="${CSS.escape(birdName)}"]`);
+const audioPlayback = document.querySelector<HTMLAudioElement>("#audioPlayback");
 
-  if (existingRow) return existingRow;
+let classifications: Classification[] = [];
+let activeSegmentKey: string | null = null;
+let stopAtSeconds: number | null = null;
 
-  const row = document.createElement("div");
-  row.dataset.birdName = birdName;
-  row.className = "space-y-1";
-  row.innerHTML = `
-    <div class="text-sm font-semibold text-white">${escapeHtml(birdName)}</div>
-    <div class="relative h-6 bg-zinc-800 rounded-md" data-track></div>
-  `;
-
-  timeline.appendChild(row);
-  return row;
+function segmentKey(classification: Classification): string {
+  return `${classification.bird_name}:${classification.start_time}:${classification.end_time}`;
 }
 
-export function renderTimelineItem(classification: Classification): void {
-  const row = getOrCreateTimelineRow(classification.bird_name);
-  const track = row.querySelector<HTMLElement>("[data-track]")!;
+function timelineDuration(): number {
+  const duration = audioPlayback?.duration;
+  return duration && Number.isFinite(duration) && duration > 0 ? duration : MAX_SECONDS;
+}
 
-  const leftPercent = (classification.start_time / MAX_SECONDS) * 100;
-  const widthPercent = ((classification.end_time - classification.start_time) / MAX_SECONDS) * 100;
+function percentOf(seconds: number, duration: number): number {
+  return (seconds / duration) * 100;
+}
 
-  const segment = document.createElement("div");
-  segment.className = "absolute h-full bg-emerald-500 rounded-md";
-  segment.style.left = `${leftPercent}%`;
-  segment.style.width = `${widthPercent}%`;
-  segment.title = `${formatTimestamp(classification.start_time)} - ${formatTimestamp(classification.end_time)}`;
+function applyActiveStyles(): void {
+  document.querySelectorAll<HTMLElement>("[data-segment-key]").forEach((segment) => {
+    const isActive = segment.dataset.segmentKey === activeSegmentKey;
+    segment.classList.toggle("bg-amber-400", isActive);
+    segment.classList.toggle("bg-emerald-500", !isActive);
+    segment.classList.toggle("z-10", isActive);
+  });
+}
 
-  track.appendChild(segment);
+function playSegment(classification: Classification): void {
+  if (!audioPlayback || !audioPlayback.src) return;
+
+  activeSegmentKey = segmentKey(classification);
+  applyActiveStyles();
+
+  audioPlayback.currentTime = classification.start_time;
+  stopAtSeconds = classification.end_time;
+
+  audioPlayback.play().catch(() => {
+    // Native controls remain available if scripted playback is blocked.
+  });
+}
+
+function buildSegment(classification: Classification, duration: number): HTMLButtonElement {
+  const segment = document.createElement("button");
+  segment.type = "button";
+  segment.dataset.segmentKey = segmentKey(classification);
+  segment.className = "absolute h-full bg-emerald-500 rounded-md hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-[filter] cursor-pointer";
+  segment.style.left = `${percentOf(classification.start_time, duration)}%`;
+  segment.style.width = `${Math.max(percentOf(classification.end_time - classification.start_time, duration), 0.6)}%`;
+  segment.title = `${formatTimestamp(classification.start_time)} - ${formatTimestamp(classification.end_time)} · ${Math.round(classification.confidence_score * 100)}% confidence · click to replay`;
+  segment.setAttribute(
+    "aria-label",
+    `Replay ${classification.bird_name} at ${formatTimestamp(classification.start_time)}`,
+  );
+
+  segment.addEventListener("click", () => playSegment(classification));
+  return segment;
+}
+
+function buildAxis(duration: number): HTMLElement {
+  const axis = document.createElement("div");
+  axis.className = "flex justify-between border-t border-zinc-800 pt-2 text-xs text-slate-500 tabular-nums";
+
+  const ticks = 5;
+  for (let i = 0; i < ticks; i++) {
+    const mark = document.createElement("span");
+    mark.textContent = formatTimestamp((duration / (ticks - 1)) * i);
+    axis.appendChild(mark);
+  }
+
+  return axis;
+}
+
+function drawTimeline(): void {
+  const timeline = document.querySelector<HTMLElement>("#timeline")!;
+  const status = document.querySelector<HTMLElement>("#resultsStatus")!;
+  const hint = document.querySelector<HTMLElement>("#timelineHint");
+  timeline.innerHTML = "";
+
+  if (classifications.length === 0) {
+    status.textContent = "";
+    hint?.classList.add("hidden");
+    timeline.innerHTML = `
+      <div class="rounded-lg border border-zinc-800 bg-zinc-950/60 p-6 text-center">
+        <p class="text-sm font-medium text-slate-300">No bird calls were detected in this recording.</p>
+        <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+          The model only reports calls it is reasonably sure about, so a
+          recording with no birds audible will come back empty. Try again
+          somewhere quieter, and hold your device toward where the sound is
+          coming from.
+        </p>
+      </div>`;
+    return;
+  }
+
+  hint?.classList.remove("hidden");
+
+  const duration = timelineDuration();
+
+  const byBird = new Map<string, Classification[]>();
+  for (const classification of classifications) {
+    const detections = byBird.get(classification.bird_name);
+    if (detections) detections.push(classification);
+    else byBird.set(classification.bird_name, [classification]);
+  }
+
+  for (const [birdName, detections] of byBird) {
+    const row = document.createElement("div");
+    row.className = "space-y-1";
+
+    const label = document.createElement("div");
+    label.className = "flex items-baseline justify-between gap-3";
+    label.innerHTML = `
+      <span class="text-sm font-semibold text-white">${escapeHtml(birdName)}</span>
+      <span class="text-xs text-slate-500">${detections.length} detection${detections.length === 1 ? "" : "s"}</span>
+    `;
+
+    const track = document.createElement("div");
+    track.className = "relative h-6 bg-zinc-800 rounded-md overflow-hidden";
+
+    const playhead = document.createElement("div");
+    playhead.className = "absolute top-0 h-full w-px bg-white/60 z-20 pointer-events-none hidden";
+    playhead.dataset.playhead = "";
+    track.appendChild(playhead);
+
+    for (const detection of detections) {
+      track.appendChild(buildSegment(detection, duration));
+    }
+
+    row.append(label, track);
+    timeline.appendChild(row);
+  }
+
+  timeline.appendChild(buildAxis(duration));
+
+  const species = byBird.size;
+  status.textContent = `${classifications.length} detection${classifications.length === 1 ? "" : "s"} across ${species} species`;
+  applyActiveStyles();
+}
+
+export function renderTimeline(incoming: Classification[]): void {
+  classifications = classifications.concat(incoming);
+  drawTimeline();
+}
+
+if (audioPlayback) {
+  // MediaRecorder duration may remain infinite until the first seek.
+  const redraw = () => {
+    if (classifications.length > 0) drawTimeline();
+  };
+
+  audioPlayback.addEventListener("loadedmetadata", redraw);
+  audioPlayback.addEventListener("durationchange", redraw);
+
+  audioPlayback.addEventListener("timeupdate", () => {
+    const position = percentOf(audioPlayback.currentTime, timelineDuration());
+
+    document.querySelectorAll<HTMLElement>("[data-playhead]").forEach((playhead) => {
+      playhead.classList.remove("hidden");
+      playhead.style.left = `${position}%`;
+    });
+
+    if (stopAtSeconds !== null && !audioPlayback.paused && audioPlayback.currentTime >= stopAtSeconds) {
+      audioPlayback.pause();
+      stopAtSeconds = null;
+    }
+  });
+
+  audioPlayback.addEventListener("pause", () => {
+    stopAtSeconds = null;
+  });
 }
 
 function renderMarkdownLite(text: string): string {

@@ -25,7 +25,7 @@
       </header>
 
       <main class="max-w-7xl mx-auto px-6 py-12">
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div id="recorderPage" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div
             class="bg-zinc-900 rounded-xl shadow-xl min-h-125 lg:col-span-2 border border-zinc-800 p-6 relative overflow-hidden group flex flex-col"
           >
@@ -54,11 +54,13 @@
                 00:00
               </div>
 
-              <audio
-                id="audioPlayback"
-                controls
-                class="w-full max-w-sm mb-6 hidden rounded-lg"
-              ></audio>
+              <div id="recordingPreview" class="w-full max-w-sm">
+                <audio
+                  id="audioPlayback"
+                  controls
+                  class="w-full mb-6 hidden rounded-lg"
+                ></audio>
+              </div>
 
               <div class="w-full max-w-sm space-y-3">
                 <button
@@ -123,9 +125,15 @@
             </p>
 
             <p class="text-slate-400 text-sm leading-relaxed">
-              Note that the recording will automatically stop after one minute.
-              To enable the best possible bird classification results, make sure
-              to allow location access when prompted.
+              The recording stops automatically after one minute, and your
+              browser will ask for microphone access when you press start.
+            </p>
+
+            <p class="text-slate-400 text-sm leading-relaxed">
+              When you submit, it asks for your location. BirdNET uses it to
+              narrow the search to species recorded near you at this time of
+              year. It's optional — without it, detection falls back to the full
+              global species list.
             </p>
 
             <p class="text-slate-400 text-sm leading-relaxed">
@@ -146,9 +154,32 @@
 
         <section
           id="resultsSection"
-          class="hidden mt-6 bg-zinc-900 rounded-xl shadow-xl border border-zinc-800 p-6 space-y-6"
+          class="hidden bg-zinc-900 rounded-xl shadow-xl border border-zinc-800 p-6 space-y-6"
         >
-          <div id="resultsStatus" class="text-sm text-slate-400"></div>
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 id="resultsTitle" tabindex="-1" class="text-2xl font-bold outline-none">Detections</h1>
+              <p id="resultsStatus" class="text-sm text-slate-400" aria-live="polite"></p>
+            </div>
+            <button
+              id="retryBtn"
+              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold transition-colors"
+            >
+              <svg aria-hidden="true" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7" />
+              </svg>
+              Retry
+            </button>
+          </div>
+
+          <div id="resultsPlayback" class="max-w-xl"></div>
+          <p id="processingStatus" role="status" class="text-sm text-emerald-400 empty:hidden"></p>
+          <p id="locationNote" class="hidden text-sm text-slate-400">Location unavailable. BirdNET searched all regions.</p>
+          <p id="timelineHint" class="hidden text-sm text-slate-400 -mt-3">
+            Each line is one bird, drawn against the recording's timeline. Click
+            a block to jump there and hear just that detection.
+          </p>
+
           <div id="timeline" class="space-y-4"></div>
           <div id="finalResults" class="space-y-6"></div>
         </section>

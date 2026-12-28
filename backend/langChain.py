@@ -52,11 +52,11 @@ SUMMARY_PROMPT = ChatPromptTemplate.from_template("""
     
     ### {bird_name}
     
-    **Habitat** — Typical environments and geographic range.
+    **Habitat**: Typical environments and geographic range.
     
-    **Traits** — Visual appearance (size, plumage, markings) and behaviour (diet, nesting, calls).
+    **Traits**: Visual appearance (size, plumage, markings) and behaviour (diet, nesting, calls).
     
-    **Activity — [Insert Season Here]** — What is this bird doing right now in this season?
+    **Activity ([Insert Season Here])**: What is this bird doing right now in this season?
     """)
 
 
