@@ -86,6 +86,9 @@ def process_job(current_job_id):
 
             transcode_to_wav(tmp_file_path, wav_file_path)
 
+            # birdnetlib keeps the last location's species list until told otherwise.
+            analyzer.custom_species_list = []
+
             # Seasonal filtering requires coordinates and an observation date.
             recording = Recording(
                 analyzer,

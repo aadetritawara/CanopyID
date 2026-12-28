@@ -50,6 +50,24 @@ def test_worker_classifies_audio(db_url, uploads_dir, webm_audio, name, local, m
             assert any(bird[0] == "Song Sparrow" for bird in birds)
 
 
+def test_job_without_location_ignores_previous_location(
+    db_url, uploads_dir, webm_audio
+):
+    from services.birdnet_processor.worker import process_job
+
+    jobs = [(20, "SongSparrow", True), (21, "TwoBirds", False)]
+    for job_id, name, local in jobs:
+        insert_job(db_url, job_id, local=local)
+        shutil.copy(webm_audio(name), Path(uploads_dir) / f"{job_id}.webm")
+        process_job(job_id)
+
+    with psycopg2.connect(db_url) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT bird_name FROM birds WHERE job_id = 21")
+        birds = {name for (name,) in cursor.fetchall()}
+    # Neither species occurs near job 20, so its filter would hide both.
+    assert birds & {"Willow Tit", "Mountain Tailorbird"}
+
+
 def test_worker_deletes_upload_after_processing(db_url, uploads_dir, webm_audio):
     from services.birdnet_processor.worker import process_job
 
