@@ -1,38 +1,42 @@
+# Security fixes only: a limit of 0 turns off routine version updates.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     groups:
-      frontend:
+      security:
+        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: pip
-    directories:
-      - /backend
-      - /services/birdnet_processor
+    directory: /backend
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     groups:
-      python:
+      security:
+        applies-to: security-updates
         patterns: ["*"]
 
-  - package-ecosystem: docker
-    directories:
-      - /backend
-      - /frontend
-      - /services/birdnet_processor
+  - package-ecosystem: pip
+    directory: /services/birdnet_processor
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     groups:
-      docker:
+      security:
+        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     groups:
-      actions:
+      security:
+        applies-to: security-updates
         patterns: ["*"]
