@@ -157,3 +157,23 @@ async def test_live_profile_stream(client, queue, db_url, monkeypatch, groq_fail
             "FAILED" if groq_fails else "COMPLETED",
             payload["result_profile"],
         )
+
+
+async def test_blank_profile_is_reported_as_a_failure(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import langChain
+
+    # A reasoning model can spend its whole token budget before answering.
+    monkeypatch.setattr(
+        langChain, "search_wikipedia", AsyncMock(return_value="A bird.")
+    )
+    monkeypatch.setattr(
+        langChain, "chain", SimpleNamespace(ainvoke=AsyncMock(return_value=" \n"))
+    )
+    context = [{"latitude": None, "longitude": None, "created_at": None}]
+
+    result = await langChain.langchain_classification_summary({"Song Sparrow"}, context)
+
+    assert "couldn't generate" in result["error"]

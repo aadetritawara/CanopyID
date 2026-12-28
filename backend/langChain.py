@@ -64,6 +64,8 @@ llm = ChatGroq(
     model="openai/gpt-oss-20b",
     api_key=settings.GROQ_API_KEY,
     temperature=0,
+    # Leave room for the answer: reasoning shares the output token limit.
+    reasoning_effort="low",
 )
 
 chain = SUMMARY_PROMPT | llm | StrOutputParser()
@@ -92,6 +94,8 @@ async def langchain_classification_summary(
                     "date_info": ctx["created_at"],
                 }
             )
+            if not result.strip():
+                raise ValueError(f"Empty profile for {bird}")
             return bird, result
 
     try:
