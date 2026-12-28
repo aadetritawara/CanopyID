@@ -5,3 +5,4 @@ pytest-asyncio>=1.0
 httpx
 psycopg2-binary
 redis
+playwright==1.66.1

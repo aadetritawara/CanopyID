@@ -30,6 +30,27 @@ Press Ctrl+C to stop. Run `docker compose down` to remove the containers.
 
 **After changing API keys or tracing settings** in `.env.dev`, run `docker compose up -d --no-deps --force-recreate backend` then `docker compose restart nginx`. Restarting the backend alone keeps its old environment. Submit a new recording to test; failed jobs don't retry automatically.
 
+## Run in production mode
+
+This serves the built frontend from Nginx, keeps the database and Redis private, and restarts every container after a crash or reboot.
+
+1. Create `.env.prod` in the repo root with the same settings as `.env.dev`.
+2. Stop the local setup if it's running: `docker compose down`.
+3. Run `docker compose --env-file .env.prod -f docker-compose.yml -f compose.prod.yml up -d --build`.
+4. Open [localhost](http://localhost). The site accepts connections only from the machine it runs on.
+
+To stop it, run the same command with `down` in place of `up -d --build`. Local and production mode share the same database volume, which keeps the username and password it was first created with.
+
+## Tests
+
+With Docker running and `requirements-test.txt` installed:
+
+| Command | Checks |
+| --- | --- |
+| `bash tests/run.sh integration` | API and worker behavior. Also needs the backend and worker requirements. |
+| `bash tests/run.sh smoke` | An upload through the local setup |
+| `bash tests/run.sh production` | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
+
 ## Database job statuses
 
 Each upload creates one `jobs` row. Each detection creates one `birds` row linked by `birds.job_id = jobs.id`. **`COMPLETED` can mean zero detections.**
@@ -41,7 +62,9 @@ Each upload creates one `jobs` row. Each detection creates one `birds` row linke
 | `CLASSIFIED` | BirdNET finished and the worker saved any detections. |
 | `SUMMARIZING` | The backend is preparing a profile for each distinct species. |
 | `COMPLETED` | Processing succeeded. With no detections, the profile is empty. |
-| `FAILED` | Processing failed. If only profile generation failed, detections are still saved. |
+| `FAILED` | Processing failed. If only profile generation failed, detections are still saved and `result_profile` holds the error message. |
+
+If the worker stops partway through a job, it tries that job once more when it restarts. A second interruption marks it `FAILED`. If the backend stops while preparing profiles, the job stays at `SUMMARIZING`. A job also stays at `CLASSIFIED` if nobody has its page open, because profiles are generated for the open page.
 
 ## SSE live progress updates
 

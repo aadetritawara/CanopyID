@@ -113,3 +113,22 @@ def test_late_sse_connection_finishes_silent_job(db_url, webm_audio):
     assert data[1]["classifications"] == []
     assert data[2] == {"status": "complete", "result_profile": ""}
     wait_for_status(db_url, job_id, "COMPLETED")
+
+
+def test_nginx_accepts_recordings_up_to_the_api_limit():
+    wait_for_stack()
+    # Nginx rejects bodies over 1 MB by default, before the API sees them.
+    response = httpx.post(
+        f"{BASE_URL}/api/jobs/",
+        files={"file": ("recording.webm", b"x" * 2_400_000, "audio/webm")},
+        timeout=30,
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_nginx_serves_the_page():
+    wait_for_stack()
+    for path in ("/", "/detections"):
+        response = httpx.get(f"{BASE_URL}{path}", timeout=30)
+        assert response.status_code == 200
+        assert 'id="startBtn"' in response.text

@@ -3,9 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 project="canopy-test-$$"
+files=(-f docker-compose.yml)
+if [ "${1:-}" = production ]; then files+=(-f compose.prod.yml); fi
+files+=(-f compose.test.yml)
 stack() {
-  docker compose -p "$project" --env-file tests/test.env \
-    -f docker-compose.yml -f compose.test.yml "$@"
+  docker compose -p "$project" --env-file tests/test.env "${files[@]}" "$@"
 }
 cleanup() {
   if [ "$?" -ne 0 ]; then stack logs --tail 60 --no-color || true; fi
@@ -22,5 +24,10 @@ case "${1:-integration}" in
     stack up -d --build --wait nginx worker
     python3 -m pytest tests/smoke_test.py -m smoke -v
     ;;
-  *) echo "Usage: bash tests/run.sh [integration|smoke]" >&2; exit 2 ;;
+  production)
+    # The images and settings that get deployed, including the browser test.
+    stack up -d --build --wait nginx worker
+    python3 -m pytest tests/smoke_test.py tests/browser_test.py -m smoke -v
+    ;;
+  *) echo "Usage: bash tests/run.sh [integration|smoke|production]" >&2; exit 2 ;;
 esac
