@@ -125,3 +125,64 @@ def test_queue_is_fifo(queue, monkeypatch):
     with pytest.raises(QueueDrained):
         worker.main()
     assert seen == [101, 102, 103]
+
+
+def interrupt_job(db_url, job_id):
+    """Leave a job as a worker killed mid-classification would."""
+    insert_job(db_url, job_id)
+    with psycopg2.connect(db_url) as conn, conn.cursor() as cursor:
+        cursor.execute(
+            "UPDATE jobs SET status = 'CLASSIFYING' WHERE id = %s", (job_id,)
+        )
+
+
+def test_worker_resumes_interrupted_job_before_waiting_jobs(db_url, queue, monkeypatch):
+    from services.birdnet_processor import worker
+
+    class QueueDrained(Exception):
+        pass
+
+    seen = []
+
+    def record(job_id):
+        seen.append(job_id)
+        if queue.llen(QUEUE_KEY) == 0:
+            raise QueueDrained
+
+    interrupt_job(db_url, 201)
+    insert_job(db_url, 202)
+    queue.lpush(QUEUE_KEY, 202)
+    monkeypatch.setattr(worker, "process_job", record)
+    with pytest.raises(QueueDrained):
+        worker.main()
+    assert seen == [201, 202]
+
+
+def test_job_interrupted_twice_fails_instead_of_looping(db_url, queue):
+    from services.birdnet_processor import worker
+
+    interrupt_job(db_url, 203)
+    worker.requeue_interrupted_jobs()
+    assert queue.lrange(QUEUE_KEY, 0, -1) == ["203"]
+
+    # The worker takes the job again and dies again.
+    queue.delete(QUEUE_KEY)
+    worker.requeue_interrupted_jobs()
+    assert queue.llen(QUEUE_KEY) == 0
+    with psycopg2.connect(db_url) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT status FROM jobs WHERE id = 203")
+        assert cursor.fetchone() == ("FAILED",)
+
+
+def test_worker_starts_before_the_api_creates_tables():
+    from services.birdnet_processor import worker
+
+    with worker.connection.cursor() as cursor:
+        cursor.execute("SET search_path TO pg_catalog")
+    worker.connection.commit()
+    try:
+        worker.requeue_interrupted_jobs()
+    finally:
+        with worker.connection.cursor() as cursor:
+            cursor.execute("RESET search_path")
+        worker.connection.commit()
