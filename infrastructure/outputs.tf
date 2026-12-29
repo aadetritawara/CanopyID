@@ -1,39 +1,21 @@
-output "s3_bucket_name" {
-  description = "The name of the S3 bucket for storing bird audio files"
-  value       = aws_s3_bucket.audio_bucket.bucket
+output "instance_id" {
+  description = "The server's ID, used for SSM commands"
+  value       = aws_instance.server.id
 }
 
-output "s3_bucket_arn" {
-  description = "The ARN of the S3 bucket for IAM policies"
-  value       = aws_s3_bucket.audio_bucket.arn
+output "release_bucket" {
+  description = "Where to upload the source archive"
+  value       = aws_s3_bucket.releases.bucket
 }
 
-output "rds_endpoint" {
-  description = "The endpoint of the RDS instance for database connections"
-  value       = aws_db_instance.bird_db.endpoint
-}
-
-output "rds_name" {
-  description = "The name of the RDS database"
-  value       = aws_db_instance.bird_db.db_name
-}
-
-output "lambda_function_name" {
-  description = "The name of the Lambda function for processing bird audio files"
-  value       = aws_lambda_function.audio_classifier.function_name
-}
-
-output "s3_bucket_region" {
-  description = "The region the S3 bucket is deployed in, needed for Presigned URLs"
-  value       = aws_s3_bucket.audio_bucket.region
-}
-
-output "ecr_repository_url" {
-  description = "The URL of the ECR repository for the Lambda function container image"
-  value       = aws_ecr_repository.birdnet_repo.repository_url
-}
-
-output "ec2_public_dns" {
-  description = "The public DNS of the EC2 instance"
-  value       = aws_instance.backend_ec2.public_dns
+output "tunnel_command" {
+  description = "Opens the app at http://localhost:9090 while it runs"
+  value = join(" ", [
+    "aws ssm start-session",
+    "--profile ${var.aws_profile}",
+    "--region ${var.region}",
+    "--target ${aws_instance.server.id}",
+    "--document-name AWS-StartPortForwardingSession",
+    "--parameters portNumber=80,localPortNumber=9090",
+  ])
 }

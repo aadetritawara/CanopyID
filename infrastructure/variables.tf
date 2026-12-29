@@ -1,30 +1,17 @@
-variable "db_username" {
-  description = "The username for the RDS PostgreSQL instance"
+variable "region" {
+  description = "The project's assigned AWS Region. Resources cannot be created in any other."
   type        = string
+  default     = "us-east-2"
 }
 
-variable "db_password" {
-  description = "The password for the RDS PostgreSQL instance"
+variable "aws_profile" {
+  description = "The AWS CLI profile to deploy with"
   type        = string
-  sensitive   = true
+  default     = "aws-project"
 }
 
-variable "my_ip" {
-  description = "Your current IP address for SSH access to EC2 (format: x.x.x.x/32)"
+variable "instance_type" {
+  description = "An x86 EC2 instance type with at least 2 GB of memory"
   type        = string
-}
-
-variable "engine_version" {
-  description = "The version of PostgreSQL to use for RDS"
-  type        = string
-}
-
-variable "ssh_key_name" {
-  description = "The name of the existing AWS Key Pair to use for SSH access to EC2"
-  type        = string
-}
-
-variable "ami_id" {
-  description = "The AMI ID for the EC2 instance (e.g., Amazon Linux 2023)"
-  type        = string
+  default     = "t3.small"
 }
