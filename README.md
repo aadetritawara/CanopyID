@@ -47,7 +47,9 @@ To stop it, run the same command with `down` in place of `up -d --build`. Local 
 
 ## AWS infrastructure
 
-`infrastructure/` describes one Ubuntu server in its own network. The server accepts no incoming connections; you open the app through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). A private S3 bucket holds the code it builds from.
+Deployed to a single EC2 server with Terraform. The server accepts no inbound connections; access is through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). Secrets are stored encrypted in Parameter Store. All containers restart on their own after a reboot.
+
+`infrastructure/` describes the server, its network and a private S3 bucket that holds the code it builds from.
 
 With an AWS CLI profile named `aws-project`, preview the setup from `infrastructure/`:
 
@@ -65,6 +67,8 @@ With Docker running and `requirements-test.txt` installed:
 | `bash tests/run.sh integration` | API and worker behavior. Also needs the backend and worker requirements.                                                    |
 | `bash tests/run.sh smoke`       | An upload through the local setup                                                                                           |
 | `bash tests/run.sh production`  | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
+
+The song sparrow in the test audio was recorded by Mark Nenadov ([XC550704](https://xeno-canto.org/550704), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)). `SongSparrow.mp3` is the original clip; `TwoBirds.mp3` is a longer edit of it.
 
 ## Database job statuses
 

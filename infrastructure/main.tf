@@ -59,7 +59,7 @@ resource "aws_vpc_security_group_egress_rule" "web" {
 # Release bucket
 # ==========================================
 
-# Holds the source archive the server builds from, because the repo is private.
+# Holds the source archive the server builds from.
 # S3's default encryption is enough here; a customer-managed key adds a fee.
 #trivy:ignore:AWS-0132
 resource "aws_s3_bucket" "releases" {
