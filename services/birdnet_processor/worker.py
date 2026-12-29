@@ -51,6 +51,19 @@ def transcode_to_wav(src_path, dest_path):
     )
 
 
+def publish_failure(job_id):
+    """Tell a page waiting on this job that it failed."""
+    r.publish(
+        f"job:{job_id}",
+        json.dumps(
+            {
+                "status": "failed",
+                "message": "We couldn't analyze this audio file. It might be corrupted or too short.",
+            }
+        ),
+    )
+
+
 def process_job(current_job_id):
     global connection
     global r
@@ -172,15 +185,7 @@ def process_job(current_job_id):
             except Exception as db_err:
                 print(f"Failed to update job status to 'failed': {db_err}")
         try:
-            r.publish(
-                f"job:{current_job_id}",
-                json.dumps(
-                    {
-                        "status": "failed",
-                        "message": "We couldn't analyze this audio file. It might be corrupted or too short.",
-                    }
-                ),
-            )
+            publish_failure(current_job_id)
         except Exception as redis_err:
             print(f"Failed to publish error to Redis: {redis_err}")
     finally:
@@ -212,6 +217,7 @@ def requeue_interrupted_jobs():
         with connection.cursor() as cursor:
             cursor.execute("UPDATE jobs SET status = 'FAILED' WHERE id = %s", (job_id,))
         connection.commit()
+        publish_failure(job_id)
         for extension in ("webm", "wav"):
             path = f"{UPLOADS_DIR}/{job_id}.{extension}"
             if os.path.exists(path):

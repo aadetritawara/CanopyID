@@ -167,7 +167,13 @@ def test_job_interrupted_twice_fails_instead_of_looping(db_url, queue):
 
     # The worker takes the job again and dies again.
     queue.delete(QUEUE_KEY)
-    worker.requeue_interrupted_jobs()
+    with queue.pubsub() as pubsub:
+        pubsub.subscribe("job:203")
+        assert pubsub.get_message(timeout=5)["type"] == "subscribe"
+        worker.requeue_interrupted_jobs()
+        message = pubsub.get_message(timeout=5)
+    assert message is not None, "an open page would wait forever"
+    assert json.loads(message["data"])["status"] == "failed"
     assert queue.llen(QUEUE_KEY) == 0
     with psycopg2.connect(db_url) as conn, conn.cursor() as cursor:
         cursor.execute("SELECT status FROM jobs WHERE id = 203")
