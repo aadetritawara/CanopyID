@@ -41,6 +41,17 @@ This serves the built frontend from Nginx, keeps the database and Redis private,
 
 To stop it, run the same command with `down` in place of `up -d --build`. Local and production mode share the same database volume, which keeps the username and password it was first created with.
 
+## AWS infrastructure
+
+`infrastructure/` describes one Ubuntu server in its own network. The server accepts no incoming connections; you open the app through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). A private S3 bucket holds the code it builds from.
+
+With an AWS CLI profile named `aws-project`, preview the setup from `infrastructure/`:
+
+1. `terraform init`
+2. `terraform plan`
+
+`terraform apply` creates the resources and starts using AWS credit. `terraform destroy` deletes all of them, including the database on the server.
+
 ## Tests
 
 With Docker running and `requirements-test.txt` installed:
