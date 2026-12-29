@@ -10,9 +10,13 @@ _Demo recorded on AWS EC2._
 
 1. The browser records audio and uploads it through Nginx to a FastAPI backend. The frontend is TypeScript, built with Vite and Tailwind CSS.
 2. The backend saves the recording, creates a job in PostgreSQL and adds it to a Redis queue.
-3. A separate Python worker converts the audio with ffmpeg, runs BirdNET and saves the detections to PostgreSQL.
-4. The backend looks up each species on Wikipedia, and a Groq-hosted language model turns that into a short profile using LangChain.
+3. A separate Python worker converts the audio with ffmpeg, runs BirdNET and saves the detections to PostgreSQL. If you share your location, BirdNET uses it with the date to rule out birds unlikely in that area and season.
+4. The backend looks up each species on Wikipedia, and a Groq-hosted language model turns that into a short profile using LangChain. The browser gets the bird photos directly from Wikipedia.
 5. Progress and results stream to the open page as server-sent events.
+
+![Architecture: the browser reaches FastAPI through Nginx; Redis queues jobs for the BirdNET worker; PostgreSQL stores results; Wikipedia and Groq supply the profiles](docs/architecture_diagram.png)
+
+_The numbers in the diagram follow one recording from upload to results._
 
 Every part runs in Docker Compose. GitHub Actions tests each pull request, including the production containers in a real browser.
 
