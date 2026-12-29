@@ -4,7 +4,17 @@ Record up to 60 seconds of birdsong in your browser. BirdNET identifies likely s
 
 ![Recording birdsong, then viewing and replaying the birds CanopyID detected](docs/demo.gif)
 
-_Demo running on AWS EC2._
+_Demo recorded on AWS EC2._
+
+## How it works
+
+1. The browser records audio and uploads it through Nginx to a FastAPI backend. The frontend is TypeScript, built with Vite and Tailwind CSS.
+2. The backend saves the recording, creates a job in PostgreSQL and adds it to a Redis queue.
+3. A separate Python worker converts the audio with ffmpeg, runs BirdNET and saves the detections to PostgreSQL.
+4. The backend looks up each species on Wikipedia, and a Groq-hosted language model turns that into a short profile using LangChain.
+5. Progress and results stream to the open page as server-sent events.
+
+Every part runs in Docker Compose. GitHub Actions tests each pull request, including the production containers in a real browser.
 
 ## Run locally
 
@@ -47,9 +57,9 @@ To stop it, run the same command with `down` in place of `up -d --build`. Local 
 
 ## AWS infrastructure
 
-Deployed to a single EC2 server with Terraform. The server accepts no inbound connections; access is through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). Secrets are stored encrypted in Parameter Store. All containers restart on their own after a reboot.
+For the demo, CanopyID ran on a single EC2 server deployed with Terraform. **It has since been taken down, so there is no live site.** The server accepted no inbound connections; access was through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). Secrets were stored encrypted in Parameter Store, and all containers restarted on their own after a reboot.
 
-`infrastructure/` describes the server, its network and a private S3 bucket that holds the code it builds from.
+`infrastructure/` still describes the full setup: the server, its network and a private S3 bucket for the code it builds from.
 
 With an AWS CLI profile named `aws-project`, preview the setup from `infrastructure/`:
 
