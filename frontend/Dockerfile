@@ -11,4 +11,6 @@ RUN npm run build
 
 # Serve the built files without Node or the Vite development server.
 FROM nginx:1.31-alpine AS production
+# Get security fixes released since the nginx image was built.
+RUN apk upgrade --no-cache
 COPY --from=build /app/dist /usr/share/nginx/html
