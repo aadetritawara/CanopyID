@@ -4,7 +4,17 @@ Record up to 60 seconds of birdsong in your browser. BirdNET identifies likely s
 
 ![Recording birdsong, then viewing and replaying the birds CanopyID detected](docs/demo.gif)
 
-_Demo running on AWS EC2._
+_Demo recorded on AWS EC2._
+
+## How it works
+
+1. The browser records audio and uploads it through Nginx to a FastAPI backend. The frontend is TypeScript, built with Vite and Tailwind CSS.
+2. The backend saves the recording, creates a job in PostgreSQL and adds it to a Redis queue.
+3. A separate Python worker converts the audio with ffmpeg, runs BirdNET and saves the detections to PostgreSQL.
+4. The backend looks up each species on Wikipedia, and a Groq-hosted language model turns that into a short profile using LangChain.
+5. Progress and results stream to the open page as server-sent events.
+
+Every part runs in Docker Compose. GitHub Actions tests each pull request, including the production containers in a real browser.
 
 ## Run locally
 
@@ -47,7 +57,9 @@ To stop it, run the same command with `down` in place of `up -d --build`. Local 
 
 ## AWS infrastructure
 
-`infrastructure/` describes one Ubuntu server in its own network. The server accepts no incoming connections; you open the app through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). A private S3 bucket holds the code it builds from.
+For the demo, CanopyID ran on a single EC2 server deployed with Terraform. **It has since been taken down, so there is no live site.** The server accepted no inbound connections; access was through an [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html). Secrets were stored encrypted in Parameter Store, and all containers restarted on their own after a reboot.
+
+`infrastructure/` still describes the full setup: the server, its network and a private S3 bucket for the code it builds from.
 
 With an AWS CLI profile named `aws-project`, preview the setup from `infrastructure/`:
 
@@ -65,6 +77,11 @@ With Docker running and `requirements-test.txt` installed:
 | `bash tests/run.sh integration` | API and worker behavior. Also needs the backend and worker requirements.                                                    |
 | `bash tests/run.sh smoke`       | An upload through the local setup                                                                                           |
 | `bash tests/run.sh production`  | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
+
+The bird recordings in the test audio come from xeno-canto, under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+
+- `SongSparrow.mp3`: song sparrow by Mark Nenadov ([XC550704](https://xeno-canto.org/550704))
+- `TwoBirds.mp3`: the same clip joined to a black-capped chickadee by Thomas Magarian ([XC544963](https://xeno-canto.org/544963))
 
 ## Database job statuses
 
