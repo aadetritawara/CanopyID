@@ -24,7 +24,7 @@ export async function submitAudio(audioBlob: Blob, signal: AbortSignal): Promise
   const coords = await getCurrentLocation();
 
   const formData = new FormData();
-  formData.append("file", audioBlob, "recording.webm");
+  formData.append("file", audioBlob, "recording");
   if (coords?.latitude != null) formData.append("latitude", String(coords.latitude));
   if (coords?.longitude != null) formData.append("longitude", String(coords.longitude));
 
