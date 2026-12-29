@@ -2,6 +2,10 @@
 
 Record up to 60 seconds of birdsong in your browser. BirdNET identifies likely species and shows when each was heard. CanopyID uses Wikipedia and Groq to generate short bird profiles.
 
+![Recording birdsong, then viewing and replaying the birds CanopyID detected](docs/demo.gif)
+
+_Demo running on AWS EC2._
+
 ## Run locally
 
 1. Start Docker Desktop (or Docker Engine with Compose).
@@ -56,38 +60,38 @@ With an AWS CLI profile named `aws-project`, preview the setup from `infrastruct
 
 With Docker running and `requirements-test.txt` installed:
 
-| Command | Checks |
-| --- | --- |
-| `bash tests/run.sh integration` | API and worker behavior. Also needs the backend and worker requirements. |
-| `bash tests/run.sh smoke` | An upload through the local setup |
-| `bash tests/run.sh production` | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
+| Command                         | Checks                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `bash tests/run.sh integration` | API and worker behavior. Also needs the backend and worker requirements.                                                    |
+| `bash tests/run.sh smoke`       | An upload through the local setup                                                                                           |
+| `bash tests/run.sh production`  | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
 
 ## Database job statuses
 
 Each upload creates one `jobs` row. Each detection creates one `birds` row linked by `birds.job_id = jobs.id`. **`COMPLETED` can mean zero detections.**
 
-| `jobs.status` | Meaning |
-| --- | --- |
-| `PENDING` | Upload saved; waiting for the worker. |
-| `CLASSIFYING` | The worker is converting the audio and running BirdNET. |
-| `CLASSIFIED` | BirdNET finished and the worker saved any detections. |
-| `SUMMARIZING` | The backend is preparing a profile for each distinct species. |
-| `COMPLETED` | Processing succeeded. With no detections, the profile is empty. |
-| `FAILED` | Processing failed. If only profile generation failed, detections are still saved and `result_profile` holds the error message. |
+| `jobs.status` | Meaning                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `PENDING`     | Upload saved; waiting for the worker.                                                                                          |
+| `CLASSIFYING` | The worker is converting the audio and running BirdNET.                                                                        |
+| `CLASSIFIED`  | BirdNET finished and the worker saved any detections.                                                                          |
+| `SUMMARIZING` | The backend is preparing a profile for each distinct species.                                                                  |
+| `COMPLETED`   | Processing succeeded. With no detections, the profile is empty.                                                                |
+| `FAILED`      | Processing failed. If only profile generation failed, detections are still saved and `result_profile` holds the error message. |
 
 If the worker stops partway through a job, it tries that job once more when it restarts. A second interruption marks it `FAILED`. If the backend stops while preparing profiles, the job stays at `SUMMARIZING`. A job also stays at `CLASSIFIED` if nobody has its page open, because profiles are generated for the open page.
 
 ## SSE live progress updates
 
-| Stage | User sees |
-| --- | --- |
-| Submitting | Submitting your recording… |
-| Uploaded | Listening for bird calls… |
-| Classifying | Audio received! Classifying your birds... |
-| Classified | Bird(s) identified! Generating profile(s)... |
+| Stage         | User sees                                      |
+| ------------- | ---------------------------------------------- |
+| Submitting    | Submitting your recording…                     |
+| Uploaded      | Listening for bird calls…                      |
+| Classifying   | Audio received! Classifying your birds...      |
+| Classified    | Bird(s) identified! Generating profile(s)...   |
 | No detections | No bird calls were detected in this recording. |
-| Completed | Bird profiles and images appear |
-| Failed | An error message describing the failure |
+| Completed     | Bird profiles and images appear                |
+| Failed        | An error message describing the failure        |
 
 The first two messages come from the browser. The remaining updates use server-sent events from `/api/jobs/{job_id}/stream`.
 
