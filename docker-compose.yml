@@ -32,7 +32,9 @@ services:
       - .env.dev
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: dev
     volumes:
       - ./frontend:/app
       - /app/node_modules      # prevents overwriting node_modules

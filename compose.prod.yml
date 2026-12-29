@@ -1,0 +1,56 @@
+# Production overlay:
+#   docker compose --env-file .env.prod -f docker-compose.yml -f compose.prod.yml up -d --build
+services:
+  backend:
+    restart: unless-stopped
+    env_file: !override [.env.prod]
+    volumes: !override
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    restart: unless-stopped
+    env_file: !override [.env.prod]
+
+  # Serves the built frontend and forwards /api to the backend.
+  nginx:
+    image: !reset null
+    build:
+      context: ./frontend
+      target: production
+    restart: unless-stopped
+    # Reachable only from this machine. An SSM tunnel connects here.
+    ports: !override ["127.0.0.1:80:80"]
+    volumes: !override
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+    depends_on: !override
+      backend:
+        condition: service_healthy
+
+  db:
+    restart: unless-stopped
+    env_file: !override [.env.prod]
+    ports: !reset []
+
+  redis:
+    restart: unless-stopped
+    env_file: !reset []
+    ports: !reset []
+    # Keep queued jobs through a crash.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  # Development only.
+  frontend:
+    profiles: [dev]
+  adminer:
+    profiles: [dev]
+
+volumes:
+  redis_data:

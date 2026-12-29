@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, smoke]
+        suite: [integration, smoke, production]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -74,5 +74,8 @@ jobs:
       - name: Install application packages for in-process tests
         if: matrix.suite == 'integration'
         run: python -m pip install -r backend/requirements.txt -r services/birdnet_processor/requirements.txt
+      - name: Install the test browser
+        if: matrix.suite == 'production'
+        run: python -m playwright install --with-deps --only-shell chromium
       - name: Run isolated suite
         run: bash tests/run.sh ${{ matrix.suite }}

@@ -51,6 +51,19 @@ def transcode_to_wav(src_path, dest_path):
     )
 
 
+def publish_failure(job_id):
+    """Tell a page waiting on this job that it failed."""
+    r.publish(
+        f"job:{job_id}",
+        json.dumps(
+            {
+                "status": "failed",
+                "message": "We couldn't analyze this audio file. It might be corrupted or too short.",
+            }
+        ),
+    )
+
+
 def process_job(current_job_id):
     global connection
     global r
@@ -172,15 +185,7 @@ def process_job(current_job_id):
             except Exception as db_err:
                 print(f"Failed to update job status to 'failed': {db_err}")
         try:
-            r.publish(
-                f"job:{current_job_id}",
-                json.dumps(
-                    {
-                        "status": "failed",
-                        "message": "We couldn't analyze this audio file. It might be corrupted or too short.",
-                    }
-                ),
-            )
+            publish_failure(current_job_id)
         except Exception as redis_err:
             print(f"Failed to publish error to Redis: {redis_err}")
     finally:
@@ -190,8 +195,38 @@ def process_job(current_job_id):
                 print(f"Deleted temporary file {path}")
 
 
+def requeue_interrupted_jobs():
+    """Give jobs cut off by a worker restart one more attempt."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM jobs WHERE status = 'CLASSIFYING'")
+            interrupted = [row["id"] for row in cursor.fetchall()]
+    except psycopg2.errors.UndefinedTable:
+        # On first startup the API may not have created the tables yet.
+        interrupted = []
+    connection.rollback()
+
+    for job_id in interrupted:
+        # A recording that crashes the worker must not restart it forever.
+        if r.set(f"requeued:{job_id}", 1, nx=True, ex=86400):
+            print(f"Requeueing interrupted job {job_id}")
+            r.rpush("classification_queue", job_id)  # next in line for BRPOP
+            continue
+
+        print(f"Job {job_id} was interrupted twice, marking it failed")
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE jobs SET status = 'FAILED' WHERE id = %s", (job_id,))
+        connection.commit()
+        publish_failure(job_id)
+        for extension in ("webm", "wav"):
+            path = f"{UPLOADS_DIR}/{job_id}.{extension}"
+            if os.path.exists(path):
+                os.remove(path)
+
+
 def main():
     """Block on the Redis queue and classify each job as it arrives."""
+    requeue_interrupted_jobs()
     print("Worker ready, waiting for jobs...")
     while True:
         try:
