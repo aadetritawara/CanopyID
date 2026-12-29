@@ -1,5 +1,6 @@
 """Record, submit and view detections in a real browser against the production stack."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -54,3 +55,36 @@ def test_recording_shows_detected_birds(page):
     # The server must answer a refresh of a browser-only route.
     assert page.reload().status == 200
     expect(page.get_by_role("button", name="Start Recording")).to_be_visible()
+
+
+def test_recording_keeps_the_format_the_browser_used(page):
+    wait_for_stack()
+    # Safari records MP4 and won't replay it if it's labeled as WebM.
+    page.add_init_script(
+        """
+        const BrowserRecorder = window.MediaRecorder;
+        window.MediaRecorder = class extends BrowserRecorder {
+          constructor(stream) {
+            super(stream, { mimeType: "audio/mp4" });
+          }
+        };
+        """
+    )
+    page.goto(BASE_URL)
+
+    page.get_by_role("button", name="Start Recording").click()
+    stop = page.get_by_role("button", name="Stop Recording")
+    expect(stop).to_be_visible(timeout=60_000)
+    expect(page.locator("#timerDisplay")).to_have_text("00:02")
+    stop.click()
+
+    replay = page.locator("#audioPlayback")
+    expect(replay).to_have_attribute("src", re.compile("^blob:"))
+    label = replay.evaluate(
+        "async (audio) => (await (await fetch(audio.src)).blob()).type"
+    )
+    assert label.startswith("audio/mp4")
+
+    with page.expect_response("**/api/jobs/") as upload:
+        page.get_by_role("button", name="Submit for Identification").click()
+    assert upload.value.status == 201

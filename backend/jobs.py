@@ -182,7 +182,7 @@ async def create_job(
     longitude: float | None = Form(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Save a WebM recording and queue it for classification."""
+    """Save a browser recording and queue it for classification."""
 
     new_job = Job(status=Status.PENDING, latitude=latitude, longitude=longitude)
     db.add(new_job)
@@ -190,12 +190,13 @@ async def create_job(
     try:
         await db.flush()
 
+        # ffmpeg reads the real format from the contents, so MP4 can use this name too.
         dest_path = f"{UPLOADS_DIR}/{new_job.id}.webm"
 
-        if not (file.content_type or "").startswith("audio/webm"):
+        if not (file.content_type or "").startswith(("audio/webm", "audio/mp4")):
             raise HTTPException(
                 status_code=415,
-                detail="Invalid file type. Only .webm files are accepted.",
+                detail="Invalid file type. Only WebM and MP4 audio are accepted.",
             )
 
         if file.size > 2.5 * 1024 * 1024:

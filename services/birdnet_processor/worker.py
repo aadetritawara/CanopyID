@@ -43,7 +43,7 @@ print("Model loaded.")
 
 
 def transcode_to_wav(src_path, dest_path):
-    """Decode browser WebM to 48 kHz mono WAV for BirdNET."""
+    """Decode a browser recording to 48 kHz mono WAV for BirdNET."""
     subprocess.run(
         ["ffmpeg", "-y", "-i", src_path, "-ar", "48000", "-ac", "1", dest_path],
         check=True,

@@ -86,7 +86,8 @@ async function acquireMicrophone(): Promise<MediaRecorder> {
   };
 
   recorder.onstop = () => {
-    currentAudioBlob = new Blob(chunks, { type: "audio/webm;codecs=opus" });
+    // Safari records MP4 and won't replay it if it's labeled as WebM.
+    currentAudioBlob = new Blob(chunks, { type: recorder.mimeType });
 
     setPlaybackSource(currentAudioBlob);
     console.log("Recording complete! Audio blob ready:", currentAudioBlob);

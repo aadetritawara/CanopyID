@@ -61,14 +61,18 @@ async def test_upload_creates_job_writes_file_and_queues_work(
     assert job["longitude"] == pytest.approx(-123.1207)
 
 
-async def test_upload_accepts_codec_suffixed_content_type(client, queue):
+# Chrome and Safari label their recordings differently.
+@pytest.mark.parametrize(
+    "content_type", ["audio/webm;codecs=opus", "audio/mp4; codecs=mp4a.40.2"]
+)
+async def test_upload_accepts_browser_recordings(client, queue, content_type):
     response = await client.post(
-        UPLOAD_URL, files=webm_upload(content_type="audio/webm;codecs=opus")
+        UPLOAD_URL, files=webm_upload(content_type=content_type)
     )
     assert response.status_code == 201
 
 
-async def test_upload_rejects_non_webm(client, queue, db_url):
+async def test_upload_rejects_other_audio(client, queue, db_url):
     response = await client.post(
         UPLOAD_URL, files=webm_upload(content_type="audio/mpeg")
     )
