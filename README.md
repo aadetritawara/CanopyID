@@ -78,7 +78,10 @@ With Docker running and `requirements-test.txt` installed:
 | `bash tests/run.sh smoke`       | An upload through the local setup                                                                                           |
 | `bash tests/run.sh production`  | The production containers, including a recording made in a real browser. First run `python -m playwright install chromium`. |
 
-The song sparrow in the test audio was recorded by Mark Nenadov ([XC550704](https://xeno-canto.org/550704), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)). `SongSparrow.mp3` is the original clip; `TwoBirds.mp3` is a longer edit of it.
+The bird recordings in the test audio come from xeno-canto, under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+
+- `SongSparrow.mp3`: song sparrow by Mark Nenadov ([XC550704](https://xeno-canto.org/550704))
+- `TwoBirds.mp3`: the same clip joined to a black-capped chickadee by Thomas Magarian ([XC544963](https://xeno-canto.org/544963))
 
 ## Database job statuses
 
